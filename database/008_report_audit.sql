@@ -1,0 +1,13 @@
+USE civicai_app;
+CREATE TABLE IF NOT EXISTS report_audit (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  report_id INT UNSIGNED NOT NULL,
+  user_id INT UNSIGNED NOT NULL,
+  field VARCHAR(32) NOT NULL,
+  old_value VARCHAR(255) NULL,
+  new_value VARCHAR(255) NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (report_id) REFERENCES reports(id) ON DELETE CASCADE,
+  FOREIGN KEY (user_id) REFERENCES users(id),
+  INDEX (report_id)
+) ENGINE=InnoDB;

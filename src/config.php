@@ -8,6 +8,17 @@ function env(string $key, string $default = ''): string
     return $env[$key] ?? $default;
 }
 
+// Conservative headers for API and HTML responses. HSTS is production-only.
+if (!headers_sent()) {
+    header('X-Content-Type-Options: nosniff');
+    header('X-Frame-Options: DENY');
+    header('Referrer-Policy: no-referrer');
+    header('Permissions-Policy: geolocation=(), microphone=(), camera=()');
+    if (env('APP_ENV', 'local') === 'production') {
+        header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
+    }
+}
+
 function db(): PDO
 {
     static $pdo;

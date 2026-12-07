@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react"
-import { api, type ApiReport, type User } from "./api"
+import { api, type ApiNotification, type ApiReport, type ApiResident, type ResidentProfileInput, type User } from "./api"
 import { classifyReportPhoto, type ImageModelResult } from "./imageModel"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -53,6 +53,7 @@ interface Report {
   aiVisibleIssue?: string | null
 
   needsVerification?: boolean
+  isSynthetic?: boolean
 
   history?: {
     from_status: string | null
@@ -69,12 +70,25 @@ interface AdminComment {
   createdAt: string
 }
 
-const CivicContext = createContext<{ user: User | null; reports: Report[] }>({
+const CivicContext = createContext<{
+  user: User | null
+  reports: Report[]
+  addressOptions: string[]
+  addressOptionsReady: boolean
+  addressOptionsError: string
+  notificationCount: number
+}>({
   user: null,
   reports: [],
+  addressOptions: [],
+  addressOptionsReady: false,
+  addressOptionsError: "",
+  notificationCount: 0,
 })
 const isOpenStatus = (status: Status) =>
   status !== "Resolved" && status !== "Rejected"
+const MAX_REPORT_PHOTO_BYTES = 5 * 1024 * 1024
+const MAX_REPORT_PHOTO_PIXELS = 12_000_000
 const effectiveCategory = (report: Report): Category | null =>
   report.reviewed
     ? report.category
@@ -106,7 +120,7 @@ function passwordRuleChecks(value: string) {
   ]
 }
 
-type Screen = "onboarding" | "resident-home" | "resident-new" | "resident-ai" | "resident-detail" | "resident-profile" | "admin-dashboard" | "admin-statistics" | "admin-review"
+type Screen = "onboarding" | "password-change" | "resident-home" | "resident-new" | "resident-ai" | "resident-detail" | "resident-profile" | "resident-notifications" | "admin-dashboard" | "admin-statistics" | "admin-residents" | "admin-review"
 
 const routeScreens: Screen[] = [
   "resident-home",
@@ -114,8 +128,10 @@ const routeScreens: Screen[] = [
   "resident-ai",
   "resident-detail",
   "resident-profile",
+  "resident-notifications",
   "admin-dashboard",
   "admin-statistics",
+  "admin-residents",
   "admin-review",
 ]
 function readRoute(): { screen: Screen | null; reportId: number | null } {
@@ -315,7 +331,17 @@ function PinIcon() {
   )
 }
 
-function ReportPhoto({ src, alt }: { src: string; alt: string }) {
+function ReportPhoto({
+  src,
+  alt,
+  buttonClassName = "group block w-full cursor-zoom-in rounded-2xl focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-500/40",
+  imageClassName = "h-52 w-full rounded-2xl object-cover transition-opacity group-hover:opacity-90",
+}: {
+  src: string
+  alt: string
+  buttonClassName?: string
+  imageClassName?: string
+}) {
   const [open, setOpen] = useState(false)
   useEffect(() => {
     if (!open) return
@@ -337,12 +363,12 @@ function ReportPhoto({ src, alt }: { src: string; alt: string }) {
         type="button"
         onClick={() => setOpen(true)}
         aria-label={`View full size: ${alt}`}
-        className="group block w-full cursor-zoom-in rounded-2xl focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-500/40"
+        className={buttonClassName}
       >
         <img
           src={src}
           alt={alt}
-          className="h-52 w-full rounded-2xl object-cover transition-opacity group-hover:opacity-90"
+          className={imageClassName}
         />
         <span className="sr-only">Open full-size photo</span>
       </button>
@@ -425,7 +451,7 @@ function ResidentSidebar({
   screen: Screen
   onNav: (s: Screen) => void
 }) {
-  const { user } = useContext(CivicContext)
+  const reportsActive = ["resident-home", "resident-detail", "resident-ai"].includes(screen)
   const navItems = [
     {
       id: "resident-home" as Screen,
@@ -478,60 +504,32 @@ function ResidentSidebar({
     },
   ]
   return (
-    <aside
-      className="hidden md:flex flex-col w-56 shrink-0"
-      style={{
-        background: "linear-gradient(180deg, #1a3a8f 0%, #2357C3 100%)",
-      }}
-    >
-      <div className="px-5 py-6 border-b border-white/10">
+    <aside className="hidden md:flex w-64 shrink-0 flex-col bg-navy text-white">
+      <div className="flex items-center gap-3 px-5 py-6">
         <div className="flex items-center gap-2.5">
-          <CivicLogo size={32} />
+          <CivicLogo size={40} />
           <div>
-            <p className="text-sm font-bold text-white">CivicAI</p>
-            <p className="text-[11px] text-white/45">Resident Portal</p>
+            <p className="text-lg font-extrabold tracking-tight text-white">CivicAI</p>
+            <p className="text-xs text-white/60">Community reporting</p>
           </div>
         </div>
       </div>
-      <nav className="flex-1 px-3 py-4 space-y-1">
-        {navItems.map((item) => (
+      <nav className="flex-1 space-y-1.5 px-3 py-2" aria-label="Resident navigation">
+        {navItems.map((item) => {
+          const active = item.id === "resident-home" ? reportsActive : screen === item.id
+          return (
           <button
             key={item.id}
             onClick={() => onNav(item.id)}
-            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all text-left"
-            style={{
-              background:
-                screen === item.id ? "rgba(255,255,255,0.15)" : "transparent",
-              color: screen === item.id ? "white" : "rgba(255,255,255,0.6)",
-            }}
+            aria-current={active ? "page" : undefined}
+            className={`flex min-h-12 w-full items-center gap-3.5 rounded-xl px-4 text-left text-[15px] font-semibold transition-colors ${active ? "bg-brand text-white shadow-lg shadow-black/20" : "text-white/70 hover:bg-white/10 hover:text-white"}`}
           >
             {item.icon}
-            {item.label}
+            <span className="flex-1">{item.label}</span>
           </button>
-        ))}
+          )
+        })}
       </nav>
-      <div className="px-4 py-4 border-t border-white/10">
-        <div className="flex items-center gap-2.5 mb-3">
-          <div className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center text-white text-xs font-bold">
-            {initials(user?.name)}
-          </div>
-          <div>
-            <p className="text-sm font-semibold text-white">
-              {user?.name ?? "Account"}
-            </p>
-            <p className="text-[11px] text-white/45">
-              {user?.role ?? "Resident"}
-            </p>
-          </div>
-        </div>
-        <button
-          onClick={() => onNav("onboarding")}
-          className="flex items-center gap-2 text-xs font-medium transition-colors"
-          style={{ color: "rgba(255,255,255,0.45)" }}
-        >
-          <LogoutIcon /> Sign out
-        </button>
-      </div>
     </aside>
   )
 }
@@ -543,60 +541,21 @@ function AdminSidebar({
   screen: Screen
   onNav: (s: Screen) => void
 }) {
-  const { user, reports } = useContext(CivicContext)
   const reportsActive =
     screen === "admin-dashboard" || screen === "admin-review"
-  const quickStats = [
-    {
-      label: "Open",
-      value: reports.filter((report) => isOpenStatus(report.status)).length,
-      color: "#60A5FA",
-    },
-    {
-      label: "Urgent",
-      value: reports.filter((report) => effectivePriority(report) === "Urgent")
-        .length,
-      color: "#F87171",
-    },
-    {
-      label: "Resolved",
-      value: reports.filter((report) => report.status === "Resolved").length,
-      color: "#34D399",
-    },
-  ]
   return (
-    <aside
-      className="hidden md:flex flex-col w-60 shrink-0"
-      style={{ background: "#0f1f4a" }}
-    >
-      <div className="px-5 py-6 border-b border-white/10">
+    <aside className="hidden md:flex w-64 shrink-0 flex-col bg-navy text-white">
+      <div className="flex items-center gap-3 px-5 py-6">
         <div className="flex items-center gap-2.5">
-          <CivicLogo size={32} />
+          <CivicLogo size={40} />
           <div>
-            <p className="text-sm font-bold text-white">CivicAI</p>
-            <p className="text-[11px] text-white/45">Admin Portal</p>
+            <p className="text-lg font-extrabold tracking-tight text-white">CivicAI</p>
+            <p className="text-xs text-white/60">Community reporting</p>
           </div>
         </div>
       </div>
-      <div className="px-4 py-4 border-b border-white/10 space-y-2">
-        {quickStats.map((s) => (
-          <div key={s.label} className="flex items-center justify-between">
-            <span className="text-xs text-white/50">{s.label}</span>
-            <span className="text-sm font-bold" style={{ color: s.color }}>
-              {s.value}
-            </span>
-          </div>
-        ))}
-      </div>
-      <nav className="flex-1 px-3 py-4">
-        <button
-          onClick={() => onNav("admin-dashboard")}
-          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all text-left"
-          style={{
-            background: reportsActive ? "rgba(255,255,255,0.1)" : "transparent",
-            color: reportsActive ? "white" : "rgba(255,255,255,0.55)",
-          }}
-        >
+      <nav className="flex-1 space-y-1.5 px-3 py-2" aria-label="Admin navigation">
+        <button onClick={() => onNav("admin-dashboard")} aria-current={reportsActive ? "page" : undefined} className={`flex min-h-12 w-full items-center gap-3.5 rounded-xl px-4 text-left text-[15px] font-semibold transition-colors ${reportsActive ? "bg-brand text-white shadow-lg shadow-black/20" : "text-white/70 hover:bg-white/10 hover:text-white"}`}>
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
             <path
               d="M2 4h12M2 8h12M2 12h8"
@@ -607,20 +566,7 @@ function AdminSidebar({
           </svg>
           Reports
         </button>
-        <button
-          onClick={() => onNav("admin-statistics")}
-          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all text-left mt-1"
-          style={{
-            background:
-              screen === "admin-statistics"
-                ? "rgba(255,255,255,0.1)"
-                : "transparent",
-            color:
-              screen === "admin-statistics"
-                ? "white"
-                : "rgba(255,255,255,0.55)",
-          }}
-        >
+        <button onClick={() => onNav("admin-statistics")} aria-current={screen === "admin-statistics" ? "page" : undefined} className={`flex min-h-12 w-full items-center gap-3.5 rounded-xl px-4 text-left text-[15px] font-semibold transition-colors ${screen === "admin-statistics" ? "bg-brand text-white shadow-lg shadow-black/20" : "text-white/70 hover:bg-white/10 hover:text-white"}`}>
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
             <path
               d="M3 13V8M8 13V3M13 13V6"
@@ -631,31 +577,62 @@ function AdminSidebar({
           </svg>
           Statistics
         </button>
+        <button onClick={() => onNav("admin-residents")} aria-current={screen === "admin-residents" ? "page" : undefined} className={`flex min-h-12 w-full items-center gap-3.5 rounded-xl px-4 text-left text-[15px] font-semibold transition-colors ${screen === "admin-residents" ? "bg-brand text-white shadow-lg shadow-black/20" : "text-white/70 hover:bg-white/10 hover:text-white"}`}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c0-3.1 2.9-5.5 6.5-5.5s6.5 2.4 6.5 5.5M16 5a3.5 3.5 0 0 1 0 6.5M18 14.5c2 .7 3.5 2.5 3.5 5.5" />
+          </svg>
+          Residents
+        </button>
       </nav>
-      <div className="px-4 py-4 border-t border-white/10">
-        <div className="flex items-center gap-2.5 mb-3">
-          <div
-            className="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold shrink-0"
-            style={{ background: "#2357C3" }}
-          >
-            {initials(user?.name)}
-          </div>
-          <div>
-            <p className="text-sm font-semibold text-white">
-              {user?.name ?? "Account"}
-            </p>
-            <p className="text-[11px] text-white/45">{user?.role ?? "Admin"}</p>
-          </div>
-        </div>
-        <button
-          onClick={() => onNav("onboarding")}
-          className="flex items-center gap-2 text-xs font-medium transition-colors"
-          style={{ color: "rgba(255,255,255,0.4)" }}
-        >
+      <div className="border-t border-white/10 p-3">
+        <button onClick={() => onNav("onboarding")} className="flex min-h-12 w-full items-center gap-3.5 rounded-xl px-4 text-[15px] font-semibold text-white/70 transition-colors hover:bg-white/10 hover:text-white">
           <LogoutIcon /> Sign out
         </button>
       </div>
     </aside>
+  )
+}
+
+function WorkspaceHeader({ role, onNav }: { role: "resident" | "admin"; onNav: (s: Screen) => void }) {
+  const { user, notificationCount } = useContext(CivicContext)
+  const name = user?.name ?? "Account"
+  return (
+    <>
+      <header className="hidden h-[68px] shrink-0 items-center justify-between border-b border-line bg-white px-6 md:flex lg:px-8">
+        <p className="text-sm font-semibold text-muted">Barangay Reports, {role === "admin" ? "Staff Workspace" : "Resident Portal"}</p>
+        <div className="flex items-center gap-3">
+          {role === "resident" && <button onClick={() => onNav("resident-notifications")} className="relative grid h-10 w-10 place-items-center rounded-xl text-slate-600 hover:bg-paper" aria-label={`Notifications${notificationCount ? `, ${notificationCount} unread` : ""}`}>
+            <svg width="19" height="19" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 8a6 6 0 0 1 12 0c0 6 2 6 2 7H2c0-1 2-1 2-7ZM8 18h4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            {notificationCount > 0 && <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-red-600 px-1 text-[10px] font-bold leading-5 text-white">{notificationCount > 99 ? "99+" : notificationCount}</span>}
+          </button>}
+          <div className="text-right leading-tight">
+            <p className="text-sm font-bold text-ink">{name}</p>
+            <p className="text-xs capitalize text-muted">{role}</p>
+          </div>
+          <div aria-hidden="true" className="grid h-10 w-10 place-items-center rounded-full bg-brand-soft text-xs font-bold text-brand">{initials(name)}</div>
+        </div>
+      </header>
+      <header className="flex h-14 shrink-0 items-center justify-between bg-navy px-4 text-white md:hidden">
+        <div className="flex items-center gap-2.5"><CivicLogo size={30} /><span className="font-extrabold">CivicAI</span></div>
+        <div className="flex items-center gap-2">{role === "resident" && <button onClick={() => onNav("resident-notifications")} className="relative grid h-10 w-10 place-items-center rounded-lg text-white hover:bg-white/10" aria-label={`Notifications${notificationCount ? `, ${notificationCount} unread` : ""}`}><svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 8a6 6 0 0 1 12 0c0 6 2 6 2 7H2c0-1 2-1 2-7ZM8 18h4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>{notificationCount > 0 && <span className="absolute right-0 top-0 min-w-4 rounded-full bg-red-500 px-1 text-[9px] font-bold leading-4 text-white">{notificationCount > 99 ? "99+" : notificationCount}</span>}</button>}{role === "admin" && <button onClick={() => onNav("onboarding")} className="min-h-10 rounded-lg px-3 text-xs font-semibold text-white/85 hover:bg-white/10">Sign out</button>}</div>
+      </header>
+    </>
+  )
+}
+
+function AdminMobileNav({ screen, onNav }: { screen: Screen; onNav: (s: Screen) => void }) {
+  const tabs: { id: Screen; label: string; path: string }[] = [
+    { id: "admin-dashboard", label: "Reports", path: "M4 6h16M4 12h16M4 18h10" },
+    { id: "admin-statistics", label: "Statistics", path: "M5 20V10M12 20V4M19 20v-7" },
+    { id: "admin-residents", label: "Residents", path: "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM2.5 20c0-3.1 2.9-5.5 6.5-5.5s6.5 2.4 6.5 5.5" },
+  ]
+  return (
+    <nav className="flex shrink-0 border-t border-line bg-white md:hidden" aria-label="Admin navigation">
+      {tabs.map((tab) => {
+        const active = tab.id === screen || (tab.id === "admin-dashboard" && screen === "admin-review")
+        return <button key={tab.id} onClick={() => onNav(tab.id)} aria-current={active ? "page" : undefined} className={`flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-[11px] font-semibold ${active ? "text-brand" : "text-muted"}`}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={tab.path} /></svg>{tab.label}</button>
+      })}
+    </nav>
   )
 }
 
@@ -728,6 +705,7 @@ function ResidentMobileNav({
         <button
           key={t.id}
           onClick={() => onNav(t.id)}
+          aria-current={active === t.id ? "page" : undefined}
           className="flex-1 flex flex-col items-center justify-center gap-1 py-2.5 transition-colors relative min-h-[56px]"
           style={{ color: active === t.id ? "#2357C3" : "#94A3B8" }}
         >
@@ -753,12 +731,12 @@ function Onboarding({ onSelect }: { onSelect: (user: User) => Promise<void> }) {
   const [signup, setSignup] = useState(false)
   const [name, setName] = useState("")
   const [email, setEmail] = useState("")
+  const [registrationCode, setRegistrationCode] = useState("")
   const [password, setPassword] = useState("")
   const [confirm, setConfirm] = useState("")
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirm, setShowConfirm] = useState(false)
 
-  const [privacyRead, setPrivacyRead] = useState(false)
   const [adultConfirmed, setAdultConfirmed] = useState(false)
   const [error, setError] = useState("")
   const [success, setSuccess] = useState("")
@@ -774,8 +752,8 @@ function Onboarding({ onSelect }: { onSelect: (user: User) => Promise<void> }) {
         (name.trim().length < 2 ||
           password !== confirm ||
           !passwordStrong ||
-          !privacyRead ||
-          !adultConfirmed))
+          !adultConfirmed ||
+          !registrationCode.trim()))
     ) {
       setError(
         !email.trim() || !password
@@ -786,17 +764,18 @@ function Onboarding({ onSelect }: { onSelect: (user: User) => Promise<void> }) {
               ? "Passwords do not match."
               : !passwordStrong
                 ? "Meet all password strength requirements."
-              : !privacyRead
-                ? "Read the project privacy notice before creating an account."
-                : "This project account is restricted to adults 18 and older.",
+              : registrationCode.trim().length !== 6
+          ? "Your registration could not be completed. Please visit the barangay office and contact authorized staff for assistance."
+          : "You must be 18 or older to create an account.",
       )
       return
     }
     setBusy(true)
     try {
       if (signup) {
-        await api.register(name.trim(), email.trim(), password, adultConfirmed)
+        await api.register(name.trim(), email.trim(), password, adultConfirmed, registrationCode.trim())
         setSignup(false)
+        setRegistrationCode("")
         setPassword("")
         setConfirm("")
         setSuccess("Account created. Please log in with your new account.")
@@ -848,6 +827,7 @@ function Onboarding({ onSelect }: { onSelect: (user: User) => Promise<void> }) {
           </p>
         )}
         <div className="space-y-4 mt-7">
+          {signup && <aside className="rounded-xl border border-blue-200 bg-blue-950/40 p-4 text-sm text-blue-50"><h3 className="font-bold">Resident Registration Notice</h3><p className="mt-1 leading-relaxed">Your information will be compared with the existing barangay resident records. To protect your identity, you must obtain a one-time registration code from the barangay office. Authorized staff will verify your identity before issuing your code.</p></aside>}
           {signup && (
             <label className="block text-xs text-white/65">
               Full name
@@ -860,6 +840,7 @@ function Onboarding({ onSelect }: { onSelect: (user: User) => Promise<void> }) {
               />
             </label>
           )}
+          {signup && <label className="block text-xs text-white/65">Resident registration code<input required maxLength={6} value={registrationCode} onChange={(e) => setRegistrationCode(e.target.value.toUpperCase().replace(/[^ABCDEFGHJKLMNPQRSTUVWXYZ23456789]/g, ""))} autoComplete="off" className="mt-1 w-full rounded-xl px-4 py-3 bg-white/10 border border-white/20 text-sm text-white outline-none focus:ring-2 focus:ring-blue-300" /></label>}
           <label className="block text-xs text-white/65">
             Email
             <input
@@ -913,52 +894,15 @@ function Onboarding({ onSelect }: { onSelect: (user: User) => Promise<void> }) {
             </label>
           )}
           {signup && (
-            <>
-              <details className="max-h-40 overflow-y-auto rounded-xl border border-white/15 bg-white/5 p-3 text-xs leading-relaxed text-white/70">
-                <summary className="cursor-pointer font-semibold">
-                  Project privacy notice
-                </summary>
-                <p className="mt-2">
-                  This project version is for adult reviewers (18+) and
-                  fictional synthetic report data only. Your account name and
-                  email are stored. Do not submit real resident information,
-                  personal or sensitive details, confidential material, or
-                  identifiable photos. If AI is enabled, report descriptions and
-                  optional photos are sent to Google Gemini. Gemini API data
-                  handling differs by service tier: unpaid use may be used to
-                  improve Google products and may be reviewed by humans; paid
-                  service requires active Cloud Billing and excludes prompts and
-                  responses from product improvement, while limited safety
-                  logging and cross-border processing may still occur.
-                  Suggestions are advisory; staff decide final outcomes.
-                </p>
-                <p className="mt-2">
-                  Data controller: [barangay/LGU legal name]. Privacy contact /
-                  DPO: [official contact]. Retention period: [approved period].
-                  Data rights and complaint contact: [approved instructions].
-                  These fields are intentionally blank for the project version.
-                </p>
-              </details>
-              <label className="flex items-start gap-2 text-xs text-white/65">
-                <input
-                  type="checkbox"
-                  checked={privacyRead}
-                  onChange={(e) => setPrivacyRead(e.target.checked)}
-                  className="mt-0.5"
-                />
-                I have read the project privacy notice.
-              </label>
-              <label className="flex items-start gap-2 text-xs text-white/65">
-                <input
-                  type="checkbox"
-                  checked={adultConfirmed}
-                  onChange={(e) => setAdultConfirmed(e.target.checked)}
-                  className="mt-0.5"
-                />
-                I confirm that I am 18 or older and am using this project as an
-                adult reviewer.
-              </label>
-            </>
+            <label className="flex items-start gap-2 text-xs text-white/65">
+              <input
+                type="checkbox"
+                checked={adultConfirmed}
+                onChange={(e) => setAdultConfirmed(e.target.checked)}
+                className="mt-0.5"
+              />
+              I confirm that I am 18 or older.
+            </label>
           )}{" "}
           {error && (
             <p role="alert" className="text-sm text-red-300">
@@ -994,6 +938,13 @@ function Onboarding({ onSelect }: { onSelect: (user: User) => Promise<void> }) {
     </div>
   )
 }
+function RecentActivity({ reports, title = "Recent updates" }: { reports: Report[]; title?: string }) {
+  const activity = reports.flatMap((report) => (report.history ?? []).map((item, index) => ({
+    key: `${report.reportId}-${index}`, report, item,
+  }))).sort((a, b) => new Date(b.item.created_at).getTime() - new Date(a.item.created_at).getTime()).slice(0, 6)
+  return <section className="rounded-2xl border border-line bg-white p-5"><h2 className="text-base font-bold text-ink">{title}</h2><p className="mt-1 text-xs text-muted">Status changes recorded in the app</p>{activity.length ? <ol className="mt-5 space-y-4">{activity.map(({ key, report, item }) => <li key={key} className="flex gap-3"><span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-brand" /><div className="min-w-0"><p className="text-sm font-semibold text-ink">{item.to_status}</p><p className="mt-0.5 line-clamp-2 text-xs text-muted">{report.id} · {report.description}</p><p className="mt-1 text-[11px] text-muted">{formatManilaDate(item.created_at, true)} · {item.actor}</p></div></li>)}</ol> : <p className="mt-5 rounded-xl bg-paper p-4 text-sm text-muted">No status updates yet.</p>}</section>
+}
+
 function ResidentHome({
   reports,
   onSelect,
@@ -1006,141 +957,46 @@ function ResidentHome({
   screen: Screen
 }) {
   const myReports = reports
+  const { user } = useContext(CivicContext)
+  const hour = Number(new Intl.DateTimeFormat("en", { hour: "numeric", hour12: false, timeZone: "Asia/Manila" }).format(new Date()))
+  const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"
   const [statusFilter, setStatusFilter] = useState("All")
-  const visibleReports = myReports.filter(
-    (report) => statusFilter === "All" || report.status === statusFilter,
+  const visibleReports = myReports.filter((report) =>
+    statusFilter === "All" ||
+    (statusFilter === "Pending"
+      ? report.status === "Submitted" || report.status === "In Review"
+      : report.status === statusFilter),
   )
+  const reportFilters = ["All", "Pending", "Submitted", "In Review", "In Progress", "Resolved", "Rejected"]
 
   return (
     <div className="flex h-full">
       <ResidentSidebar screen={screen} onNav={onNav} />
-      <div className="flex-1 overflow-hidden flex flex-col bg-[#F0F4FF]">
-        {/* Mobile header */}
-        <div
-          className="md:hidden shrink-0 px-5 pt-5 pb-4"
-          style={{
-            background: "linear-gradient(135deg, #2357C3 0%, #1a44a0 100%)",
-          }}
-        >
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <p
-                className="text-xs font-medium uppercase tracking-widest"
-                style={{ color: "rgba(255,255,255,0.6)" }}
-              >
-                Resident dashboard
-              </p>
-              <h1 className="text-xl font-bold text-white">My Reports</h1>
-            </div>
-            <button
-              onClick={() => onNav("onboarding")}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-white"
-              style={{ background: "rgba(255,255,255,0.18)" }}
-            >
-              <LogoutIcon /> Log out
-            </button>
-          </div>
-          <div className="flex gap-3">
-            {[
-              { label: "Total", value: myReports.length, color: "#fff" },
-              {
-                label: "Active",
-                value: myReports.filter((r) => isOpenStatus(r.status)).length,
-                color: "#FCD34D",
-              },
-              {
-                label: "Resolved",
-                value: myReports.filter((r) => r.status === "Resolved").length,
-                color: "#6EE7B7",
-              },
-            ].map((s) => (
-              <div
-                key={s.label}
-                className="flex-1 bg-white/15 rounded-xl p-2.5 text-center"
-              >
-                <p className="text-lg font-bold" style={{ color: s.color }}>
-                  {s.value}
-                </p>
-                <p className="text-[10px] font-medium mt-0.5 text-white/60">
-                  {s.label}
-                </p>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Desktop header */}
-        <div className="hidden md:block px-8 py-5 bg-white border-b border-slate-100 shrink-0">
-          <div>
-            <h1 className="text-xl font-bold text-slate-900">My Reports</h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              {myReports.length} reports ·{" "}
-              {myReports.filter((r) => isOpenStatus(r.status)).length} active
-            </p>
-          </div>
-        </div>
-
-        {/* Desktop stat row */}
-        <div className="hidden md:grid grid-cols-3 gap-4 px-8 py-5 bg-white border-b border-slate-100 shrink-0">
-          {[
-            {
-              label: "Total Reports",
-              value: myReports.length,
-              color: "#2357C3",
-              bg: "#EFF4FF",
-            },
-            {
-              label: "Active",
-              value: myReports.filter((r) => isOpenStatus(r.status)).length,
-              color: "#D97706",
-              bg: "#FFFBEB",
-            },
-            {
-              label: "Resolved",
-              value: myReports.filter((r) => r.status === "Resolved").length,
-              color: "#059669",
-              bg: "#ECFDF5",
-            },
-          ].map((s) => (
-            <div
-              key={s.label}
-              className="rounded-2xl p-4 flex items-center gap-4"
-              style={{ background: s.bg }}
-            >
-              <p className="text-3xl font-bold" style={{ color: s.color }}>
-                {s.value}
-              </p>
-              <p className="text-sm font-semibold text-slate-600">{s.label}</p>
-            </div>
-          ))}
-        </div>
-
+      <div className="flex-1 overflow-hidden flex flex-col bg-paper">
+        <WorkspaceHeader role="resident" onNav={onNav} />
         <div className="flex-1 overflow-y-auto px-4 md:px-8 py-4 md:py-6">
+          <section className="mx-auto mb-6 flex max-w-7xl flex-col gap-5 rounded-3xl bg-navy p-5 text-white md:flex-row md:items-center md:justify-between md:p-8">
+            <div><p className="text-sm font-medium text-white/65">{greeting}, {user?.name?.split(/\s+/)[0] ?? "Resident"}</p><h1 className="mt-1 text-2xl font-extrabold tracking-tight md:text-3xl">Your reports, in one place</h1><p className="mt-2 text-sm text-white/70">Follow updates from your barangay team.</p><button onClick={() => onNav("resident-new")} className="mt-5 min-h-11 rounded-xl bg-white px-4 py-2 text-sm font-bold text-navy hover:bg-blue-50">File a report</button></div>
+            <div className="grid grid-cols-3 gap-2 md:min-w-[330px] md:gap-3">{[{ label: "Reports", value: myReports.length }, { label: "Open", value: myReports.filter((r) => isOpenStatus(r.status)).length }, { label: "Resolved", value: myReports.filter((r) => r.status === "Resolved").length }].map((item) => <div key={item.label} className="rounded-2xl bg-white/10 p-3 text-center md:p-4"><p className="text-2xl font-extrabold">{item.value}</p><p className="mt-1 text-xs text-white/65">{item.label}</p></div>)}</div>
+          </section>
+          <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
+          <div>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <label className="text-sm font-medium text-slate-700">
-              Filter reports
-              <select
-                value={statusFilter}
-                onChange={(event) => setStatusFilter(event.target.value)}
-                className="ml-2 min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
-              >
-                {["All", ...STATUS_STEPS].map((status) => (
-                  <option key={status}>{status}</option>
-                ))}
-              </select>
-            </label>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Filter reports by status">
+              {reportFilters.map((status) => <button key={status} type="button" aria-pressed={statusFilter === status} onClick={() => setStatusFilter(status)} className={`min-h-10 rounded-full border px-4 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 ${statusFilter === status ? "border-brand bg-brand text-white" : "border-line bg-white text-muted hover:border-brand/40 hover:text-brand"}`}>{status}</button>)}
+            </div>
             <span className="text-xs text-slate-500">
               Showing {visibleReports.length} of {myReports.length}
             </span>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {visibleReports.length === 0 && (
               <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center md:col-span-2 xl:col-span-3">
                 <p className="text-sm font-semibold text-slate-700">
                   {myReports.length === 0 ? "No reports yet" : "No reports match this filter"}
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
-                  {myReports.length === 0 ? "Use “File a Report” to submit fictional project data." : "Choose another status to see more reports."}
+                  {myReports.length === 0 ? "Use 'File a Report' to submit a new report." : "Choose another status to see more reports."}
                 </p>
               </div>
             )}
@@ -1154,6 +1010,7 @@ function ResidentHome({
                 className="text-left bg-white border border-slate-100 rounded-2xl overflow-hidden hover:shadow-lg hover:border-[#2357C3]/20 transition-all"
                 style={{ borderLeft: `4px solid ${STATUS_ACCENT[r.status]}` }}
               >
+                {r.photo && <img src={r.photo} alt="Photo attached to this report" loading="lazy" className="h-36 w-full object-cover" />}
                 <div
                   style={{ height: 3, background: STATUS_ACCENT[r.status] }}
                 />
@@ -1187,29 +1044,9 @@ function ResidentHome({
                 </div>
               </button>
             ))}
-            <div className="rounded-2xl border-2 border-dashed border-slate-200 bg-white p-6 flex flex-col items-center justify-center text-center min-h-[160px]">
-              <p className="text-sm font-semibold text-slate-600 mb-1">
-                See something broken?
-              </p>
-              <p className="text-xs text-slate-400 mb-4">
-                Submit a report and track it in real time.
-              </p>
-              <button
-                onClick={() => onNav("resident-new")}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-white"
-                style={{ background: "#2357C3" }}
-              >
-                <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-                  <path
-                    d="M6 1v10M1 6h10"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                  />
-                </svg>
-                File a Report
-              </button>
-            </div>
+          </div>
+          </div>
+          <RecentActivity reports={myReports} />
           </div>
         </div>
 
@@ -1236,11 +1073,15 @@ function ResidentNew({
   screen: Screen
   initialLocation?: string | null
 }) {
+  const { addressOptions, addressOptionsError } = useContext(CivicContext)
   const [desc, setDesc] = useState("")
   const [loc, setLoc] = useState(initialLocation ?? "")
   const [photo, setPhoto] = useState<File | null>(null)
 
   const [photoUrl, setPhotoUrl] = useState<string | null>(null)
+  const [photoValidationError, setPhotoValidationError] = useState("")
+  const [photoChecking, setPhotoChecking] = useState(false)
+  const photoValidationId = useRef(0)
 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
@@ -1254,12 +1095,44 @@ function ResidentNew({
     return () => URL.revokeObjectURL(url)
   }, [photo])
 
+  const selectPhoto = async (selected: File | null) => {
+    const validationId = ++photoValidationId.current
+    setPhoto(selected)
+    setPhotoValidationError("")
+    setPhotoChecking(false)
+    if (!selected) return
+    if (selected.size > MAX_REPORT_PHOTO_BYTES) {
+      setPhotoValidationError("Photo must be 5 MB or less.")
+      return
+    }
+
+    setPhotoChecking(true)
+    try {
+      const image = await createImageBitmap(selected)
+      const pixelCount = image.width * image.height
+      image.close()
+      if (validationId !== photoValidationId.current) return
+      if (pixelCount > MAX_REPORT_PHOTO_PIXELS) {
+        setPhotoValidationError("Photo dimensions must be 12 megapixels or less.")
+      }
+    } catch {
+      if (validationId === photoValidationId.current) {
+        setPhotoValidationError("Choose a readable JPG, PNG, or WebP image.")
+      }
+    } finally {
+      if (validationId === photoValidationId.current) setPhotoChecking(false)
+    }
+  }
+
   const canSubmit =
     desc.trim().length > 0 &&
     loc.trim().length > 0 &&
+    !photoValidationError &&
+    !photoChecking &&
     !busy
   const submit = async () => {
     setError("")
+    if (!desc.trim() || !loc.trim() || photoValidationError || photoChecking) return
     setBusy(true)
     try {
       await onSubmit(desc.trim(), loc.trim(), photo)
@@ -1272,36 +1145,46 @@ function ResidentNew({
   return (
     <div className="flex h-full">
       <ResidentSidebar screen={screen} onNav={onNav} />
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-paper">
+        <WorkspaceHeader role="resident" onNav={onNav} />
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 md:px-8">
-        <div className="max-w-2xl space-y-5">
+        <div className="mx-auto max-w-2xl space-y-5 rounded-3xl border border-line bg-white p-5 shadow-sm md:p-8">
           <h1 className="text-xl font-bold">New Report</h1>
           <p className="text-sm text-slate-500">
             Submit a community issue for barangay staff to review.
           </p>
           <div>
             <span className="block text-xs font-semibold uppercase text-slate-600">Photo (optional)</span>
-            <label className="mt-2 inline-flex min-h-11 cursor-pointer items-center rounded-xl border border-blue-700 bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-800 hover:bg-blue-100 focus-within:ring-2 focus-within:ring-blue-500">
+            <label className="mt-2 flex h-16 w-full cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-line bg-paper px-3 py-2 text-center text-sm font-semibold text-brand hover:border-brand hover:bg-brand-soft focus-within:ring-2 focus-within:ring-brand md:h-20 md:px-4">
               {photo ? "Change photo" : "Choose photo"}
             <input
               type="file"
               accept="image/jpeg,image/png,image/webp"
-              onChange={(e) => setPhoto(e.target.files?.[0] ?? null)}
+              onChange={(e) => {
+                const selected = e.currentTarget.files?.[0] ?? null
+                e.currentTarget.value = ""
+                void selectPhoto(selected)
+              }}
                 className="sr-only"
             />
             </label>
-            <p className="mt-1 text-xs text-slate-500">One JPG, PNG, or WebP photo, up to the allowed upload size.</p>
+            <span className="mt-1 text-xs font-normal text-muted">One JPG, PNG, or WebP photo. Maximum 5 MB and 12 megapixels.</span>
+            {photoChecking && <p role="status" className="mt-2 text-xs text-muted">Checking photo…</p>}
+            {photo && !photoChecking && !photoValidationError && <p role="status" className="mt-2 text-xs text-emerald-700">Photo checked and ready to upload with your report.</p>}
+            {photoValidationError && <p role="alert" className="mt-2 text-xs font-semibold text-red-700">{photoValidationError}</p>}
           </div>
           {photo && (
             <div className="flex items-center gap-3">
-              <img
-                src={photoUrl ?? undefined}
+              {photoUrl && <ReportPhoto
+                src={photoUrl}
                 alt="Selected report"
-                className="h-24 w-32 rounded-xl object-cover"
-              />
+                buttonClassName="block w-32 shrink-0 cursor-zoom-in rounded-xl focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-500/40"
+                imageClassName="h-24 w-32 rounded-xl object-cover"
+              />}
               <button
-                onClick={() => setPhoto(null)}
-                className="text-sm text-red-600"
+                type="button"
+                onClick={() => void selectPhoto(null)}
+                className="min-h-11 rounded-lg px-3 text-sm font-semibold text-red-700 underline underline-offset-2"
               >
                 Remove photo
               </button>
@@ -1320,14 +1203,11 @@ function ResidentNew({
             <span className="text-xs text-slate-400">{desc.length}/2000</span>
           </label>
           <label className="block text-xs font-semibold text-slate-500 uppercase">
-            Location *
-            <input
-              maxLength={255}
-              value={loc}
-              onChange={(e) => setLoc(e.target.value)}
-              placeholder="Purok, street, or nearby landmark"
-              className="mt-2 w-full rounded-xl border border-slate-200 px-4 py-3 text-sm normal-case"
-            />
+            Incident location *
+            <input required maxLength={255} list="incident-location-options" value={loc} onChange={(e) => setLoc(e.target.value)} placeholder="Enter or choose where the issue occurred" className="input mt-2 w-full normal-case" />
+            <datalist id="incident-location-options">{addressOptions.map(address => <option key={address} value={address} />)}</datalist>
+            <span className="mt-1 block text-xs font-normal normal-case text-muted">This is the issue location for this report. It does not change your official registered address.</span>
+            {addressOptionsError && <span className="mt-1 block text-xs font-normal normal-case text-amber-700">Address suggestions are unavailable; you can still type the incident location.</span>}
           </label>
           <div className="rounded-xl bg-indigo-50 border border-indigo-100 p-4 text-sm text-indigo-800">
             AI suggestions start automatically after submission when enabled.
@@ -1426,6 +1306,7 @@ function ResidentAI({
     <div className="flex h-full">
       <ResidentSidebar screen={screen} onNav={onNav} />
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white">
+        <WorkspaceHeader role="resident" onNav={onNav} />
         <div className="min-h-0 flex-1 overflow-y-auto p-6">
         <div className="mx-auto max-w-xl rounded-2xl border border-emerald-100 bg-emerald-50 p-6">
           <h1 className="text-2xl font-bold text-slate-900">
@@ -1448,7 +1329,7 @@ function ResidentAI({
           </button>
         </div>
         </div>
-        <ResidentMobileNav active="" onNav={onNav} />
+                <ResidentMobileNav active="resident-home" onNav={onNav} />
       </div>
     </div>
   )
@@ -1480,6 +1361,7 @@ function ResidentDetail({
     <div className="flex h-full">
       <ResidentSidebar screen={screen} onNav={onNav} />
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white">
+        <WorkspaceHeader role="resident" onNav={onNav} />
         <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="px-5 md:px-8 py-5 border-b border-slate-100 flex items-center gap-3">
           <button onClick={onBack} className="rounded-full bg-slate-100 p-2">
@@ -1575,98 +1457,46 @@ function ResidentDetail({
           </div>
         </div>
         </div>
-        <ResidentMobileNav active="" onNav={onNav} />
+        <ResidentMobileNav active="resident-home" onNav={onNav} />
       </div>
     </div>
   )
 }
-function ResidentProfile({
-  reports,
-  onNav,
-  screen,
-  user,
-  onSaveAddress,
-}: {
-  reports: Report[]
-  onNav: (s: Screen) => void
-  screen: Screen
-  user: User
-  onSaveAddress: (address: string) => Promise<void>
-}) {
-  const [address, setAddress] = useState(user.permanent_address ?? "")
-  const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState("")
-  const [error, setError] = useState("")
-  const resolved = reports.filter(
-    (report) => report.status === "Resolved",
-  ).length
+function ResidentProfile({ reports, onNav, screen, user }: { reports: Report[]; onNav: (s: Screen) => void; screen: Screen; user: User }) {
+  const resolved = reports.filter(report => report.status === "Resolved").length
   return (
     <div className="flex h-full">
       <ResidentSidebar screen={screen} onNav={onNav} />
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#F0F4FF]">
-        <div className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
-        <div className="max-w-2xl space-y-4">
-          <h1 className="text-xl font-bold">My Profile</h1>
-          <div className="rounded-2xl border bg-white p-5">
-            <p className="text-lg font-semibold">{user.name}</p>
-            <p className="mt-1 text-sm text-slate-600">{user.email}</p>
-            <p className="mt-3 text-xs text-slate-500 capitalize">
-              {user.role}
-            </p>
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-paper">
+        <WorkspaceHeader role="resident" onNav={onNav} />
+        <section className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
+          <div className="mx-auto max-w-5xl space-y-5">
+            <h1 className="h-title">My Profile</h1>
+            <div className="grid gap-5 md:grid-cols-[0.9fr_1.1fr]">
+              <section className="rounded-2xl border border-line bg-white p-6">
+                <p className="text-lg font-semibold">{user.name}</p>
+                <p className="mt-1 text-sm text-slate-600">{user.email}</p>
+                <p className="mt-3 text-xs text-slate-500 capitalize">{user.role}</p>
+                <div className="mt-6 grid grid-cols-2 gap-3">
+                  <div className="rounded-xl bg-paper p-4"><p className="text-2xl font-extrabold text-ink">{reports.length}</p><p className="text-xs text-muted">Reports filed</p></div>
+                  <div className="rounded-xl bg-paper p-4"><p className="text-2xl font-extrabold text-ink">{resolved}</p><p className="text-xs text-muted">Resolved</p></div>
+                </div>
+                <button onClick={() => onNav("onboarding")} className="mt-5 min-h-11 rounded-xl border border-red-200 px-4 font-semibold text-red-700 hover:bg-red-50">Sign out</button>
+              </section>
+              <section className="rounded-2xl border border-line bg-white p-6">
+                <h2 className="text-sm font-semibold text-slate-800">Official registered address</h2>
+                <p className="mt-2 rounded-xl bg-paper p-4 text-sm text-ink">{user.permanent_address || "Not provided"}</p>
+                <p className="mt-3 text-sm leading-relaxed text-slate-600">This address is part of your barangay registry record. To request a change, contact authorized barangay staff.</p>
+                <p className="mt-3 text-xs text-muted">You can enter a separate incident location each time you file a report.</p>
+              </section>
+            </div>
           </div>
-          <form
-            className="rounded-2xl border bg-white p-5"
-            onSubmit={async (event) => {
-              event.preventDefault()
-              setBusy(true)
-              setMessage("")
-              setError("")
-              try {
-                await onSaveAddress(address.trim())
-                setMessage("Permanent address saved. You can change the location for each report.")
-              } catch (e) {
-                setError(e instanceof Error ? e.message : "Could not save address.")
-              } finally {
-                setBusy(false)
-              }
-            }}
-          >
-            <label htmlFor="permanent-address" className="text-sm font-semibold text-slate-800">Permanent address</label>
-            <p className="mt-1 text-xs text-slate-500">Used to prefill the location when you file a report. You can edit that location for each report.</p>
-            <input
-              id="permanent-address"
-              value={address}
-              maxLength={255}
-              onChange={(event) => setAddress(event.target.value)}
-              placeholder="Purok, street, barangay"
-              className="mt-3 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-800 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-200"
-            />
-            {message && <p role="status" className="mt-2 text-sm text-emerald-700">{message}</p>}
-            {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
-            <button type="submit" disabled={busy} className="mt-3 min-h-11 rounded-xl bg-[#2357C3] px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 disabled:opacity-50">
-              {busy ? "Saving…" : "Save address"}
-            </button>
-          </form>
-          <div className="rounded-2xl border bg-white p-5">
-            <h2 className="text-sm font-semibold">My activity</h2>
-            <p className="mt-2 text-sm text-slate-600">
-              {reports.length} reports submitted · {resolved} resolved
-            </p>
-          </div>
-          <button
-            onClick={() => onNav("onboarding")}
-            className="rounded-xl border border-red-200 px-4 py-2.5 text-sm font-semibold text-red-700"
-          >
-            Sign out
-          </button>
-        </div>
-        </div>
+        </section>
         <ResidentMobileNav active="resident-profile" onNav={onNav} />
       </div>
     </div>
   )
-}
-function AdminDashboard({
+}function AdminDashboard({
   reports,
   onSelect,
   onNav,
@@ -1742,70 +1572,12 @@ function AdminDashboard({
   return (
     <div className="flex h-full">
       <AdminSidebar screen={screen} onNav={onNav} />
-      <div className="flex-1 overflow-hidden flex flex-col bg-[#F0F4FF]">
-        {/* Mobile header */}
-        <div
-          className="md:hidden shrink-0"
-          style={{
-            background: "linear-gradient(135deg, #1a3a8f 0%, #2357C3 100%)",
-          }}
-        >
-          <div className="px-5 pt-5 pb-3 flex items-center justify-between">
-            <div>
-              <p
-                className="text-xs uppercase tracking-widest"
-                style={{ color: "rgba(255,255,255,0.6)" }}
-              >
-                Administration
-              </p>
-              <h1 className="text-xl font-bold text-white">Barangay reports</h1>
-            </div>
-            <button
-              onClick={() => onNav("onboarding")}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-white"
-              style={{ background: "rgba(255,255,255,0.15)" }}
-            >
-              <LogoutIcon /> Log out
-            </button>
-          </div>
-          <div className="grid grid-cols-3 gap-2 px-4 pb-4">
-            {[
-              { label: "Open", value: counts.open, c: "#60A5FA" },
-              { label: "Urgent", value: counts.urgent, c: "#F87171" },
-              { label: "Resolved", value: counts.resolved, c: "#34D399" },
-            ].map((s) => (
-              <div
-                key={s.label}
-                className="rounded-xl px-3 py-2.5 text-center"
-                style={{ background: "rgba(255,255,255,0.12)" }}
-              >
-                <p className="text-xl font-bold" style={{ color: s.c }}>
-                  {s.value}
-                </p>
-                <p className="text-[10px] font-semibold text-white/55 uppercase tracking-wide mt-0.5">
-                  {s.label}
-                </p>
-              </div>
-            ))}
-          </div>
-          <div className="px-4 pb-4">
-            <button
-              onClick={() => onNav("admin-statistics")}
-              className="w-full flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/10 py-2.5 text-xs font-semibold text-white"
-            >
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
-                <path
-                  d="M3 13V8M8 13V3M13 13V6"
-                  stroke="currentColor"
-                  strokeWidth="1.7"
-                  strokeLinecap="round"
-                />
-              </svg>
-              View Statistics
-            </button>
-          </div>
+      <div className="flex-1 overflow-hidden flex flex-col bg-paper">
+        <WorkspaceHeader role="admin" onNav={onNav} />
+        <div className="shrink-0 border-b border-line bg-white px-4 py-4 md:hidden">
+          <h1 className="text-lg font-extrabold text-ink">Reports dashboard</h1>
+          <div className="mt-3 grid grid-cols-3 gap-2">{[{ label: "Open", value: counts.open }, { label: "Urgent", value: counts.urgent }, { label: "Resolved", value: counts.resolved }].map((item) => <div key={item.label} className="rounded-xl bg-paper p-3"><p className="text-xl font-extrabold text-ink">{item.value}</p><p className="mt-0.5 text-xs text-muted">{item.label}</p></div>)}</div>
         </div>
-
         {/* Desktop header */}
         <div className="hidden md:block bg-white border-b border-slate-100 shrink-0">
           <div className="px-8 py-5 flex items-center justify-between">
@@ -2012,10 +1784,12 @@ function AdminDashboard({
           </label>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-4 md:px-8 py-4 space-y-2.5">
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 md:px-8 py-4">
+          <div className="grid min-w-0 items-start gap-5 2xl:grid-cols-[minmax(0,1fr)_300px]">
+          <div className="min-w-0 space-y-2.5">
           {/* Desktop column headers */}
           <div
-            className="hidden md:grid gap-4 items-center px-4 py-2 text-[11px] font-semibold text-slate-400 uppercase tracking-wide"
+            className="hidden xl:grid gap-4 items-center px-4 py-2 text-[11px] font-semibold text-slate-400 uppercase tracking-wide"
             style={{ gridTemplateColumns: "160px 1fr 160px 80px 110px 130px" }}
           >
             <span>ID / Category</span>
@@ -2075,7 +1849,7 @@ function AdminDashboard({
               }}
             >
               {/* Mobile */}
-              <div className="md:hidden p-4">
+              <div className="xl:hidden p-4">
                 <div className="flex items-start justify-between mb-2">
                   <div className="flex items-center gap-2.5">
                     <div className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center shrink-0">
@@ -2138,7 +1912,7 @@ function AdminDashboard({
               </div>
               {/* Desktop table row */}
               <div
-                className="hidden md:grid gap-4 items-center px-4 py-3.5"
+                className="hidden xl:grid gap-4 items-center px-4 py-3.5"
                 style={{
                   gridTemplateColumns: "160px 1fr 160px 80px 110px 130px",
                 }}
@@ -2193,6 +1967,11 @@ function AdminDashboard({
             </button>
           ))}
         </div>
+          <div className="mt-5 2xl:hidden"><RecentActivity reports={reports} /></div>
+          <aside className="sticky top-4 hidden 2xl:block"><RecentActivity reports={reports} /></aside>
+          </div>
+        </div>
+        <AdminMobileNav screen={screen} onNav={onNav} />
       </div>
     </div>
   )
@@ -2209,15 +1988,16 @@ function AdminStatistics({
   onNav: (s: Screen) => void
   screen: Screen
 }) {
-  const total = reports.length
-  const resolved = reports.filter(
+  const verifiedReports = reports.filter(report => !report.isSynthetic)
+  const total = verifiedReports.length
+  const resolved = verifiedReports.filter(
     (report) => report.status === "Resolved",
   ).length
-  const active = reports.filter((report) => isOpenStatus(report.status)).length
-  const urgent = reports.filter(
+  const active = verifiedReports.filter((report) => isOpenStatus(report.status)).length
+  const urgent = verifiedReports.filter(
     (report) => effectivePriority(report) === "Urgent",
   ).length
-  const aiReviewed = reports.filter(
+  const aiReviewed = verifiedReports.filter(
     (report) => report.aiStatus === "done" && report.reviewed,
   )
 
@@ -2241,18 +2021,18 @@ function AdminStatistics({
     "Rejected",
   ] as Status[]).map((status) => ({
     label: status,
-    value: reports.filter((report) => report.status === status).length,
+    value: verifiedReports.filter((report) => report.status === status).length,
     color: STATUS_ACCENT[status],
   }))
   const categoryData = CATEGORIES.map((category) => ({
     label: category,
-    value: reports.filter((report) => effectiveCategory(report) === category)
+    value: verifiedReports.filter((report) => effectiveCategory(report) === category)
       .length,
   }))
   const priorityData = (["Low", "Medium", "High", "Urgent"] as Priority[]).map(
     (priority) => ({
       label: priority,
-      value: reports.filter((report) => effectivePriority(report) === priority)
+      value: verifiedReports.filter((report) => effectivePriority(report) === priority)
         .length,
       color: PRIORITY_ACCENT[priority],
     }),
@@ -2262,7 +2042,8 @@ function AdminStatistics({
   return (
     <div className="flex h-full">
       <AdminSidebar screen={screen} onNav={onNav} />
-      <div className="flex-1 overflow-hidden flex flex-col bg-[#F0F4FF]">
+      <div className="flex-1 overflow-hidden flex flex-col bg-paper">
+        <WorkspaceHeader role="admin" onNav={onNav} />
         <div className="shrink-0 border-b border-slate-100 bg-white px-5 md:px-8 py-5">
           <div className="flex items-center justify-between gap-4">
             <div>
@@ -2273,7 +2054,7 @@ function AdminStatistics({
                 Statistics Dashboard
               </h1>
               <p className="text-sm text-slate-500 mt-0.5">
-                Live overview of all {total} community reports
+                Live overview of {total} non-demo community reports. Synthetic demo reports are excluded.
               </p>
             </div>
             <button
@@ -2349,6 +2130,12 @@ function AdminStatistics({
               ))}
             </div>
 
+            {total === 0 ? (
+              <div role="status" className="rounded-2xl border border-line bg-white px-6 py-12 text-center shadow-sm">
+                <h2 className="text-lg font-bold text-ink">No reports yet</h2>
+                <p className="mt-2 text-sm text-muted">Statistics will appear here after residents submit reports.</p>
+              </div>
+            ) : (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
               <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm">
                 <div className="flex items-center justify-between mb-5">
@@ -2532,14 +2319,129 @@ function AdminStatistics({
                 </div>
               </div>
             </div>
+            )}
           </div>
         </div>
+        <AdminMobileNav screen={screen} onNav={onNav} />
       </div>
     </div>
   )
 }
 
 // ─── Admin: Review ────────────────────────────────────────────────────────────
+
+function ResidentNotifications({ onNav, screen, onOpenReport }: { onNav: (s: Screen) => void; screen: Screen; onOpenReport: (id: number) => void }) {
+  const [items, setItems] = useState<ApiNotification[] | null>(null)
+  const [error, setError] = useState("")
+  useEffect(() => { api.notifications().then(result => setItems(result.items)).catch(e => setError(e instanceof Error ? e.message : "Could not load updates.")) }, [])
+  return <div className="flex h-full"><ResidentSidebar screen={screen} onNav={onNav}/><div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-paper"><WorkspaceHeader role="resident" onNav={onNav}/><section className="min-h-0 flex-1 overflow-y-auto p-5 md:p-8"><h1 className="h-title">Notifications</h1>{error && <p role="alert" className="mt-4 text-red-700">{error}</p>}{!items && !error && <p className="mt-4 text-sm text-muted">Loading notifications…</p>}{items?.length === 0 && <p className="mt-4 rounded-xl bg-white p-5 text-sm text-muted">No notifications yet.</p>}<div className="mt-4 space-y-3">{items?.map(item => <button key={item.id} onClick={async () => { if (!item.read_at) { await api.markNotificationRead(item.id); setItems(rows => rows?.map(r => r.id === item.id ? { ...r, read_at: new Date().toISOString() } : r) ?? null) } if (item.report_id) onOpenReport(item.report_id) }} className={`block w-full rounded-xl border p-4 text-left ${item.read_at ? "border-line bg-white" : "border-blue-200 bg-blue-50"}`}><b>{item.title}</b><p className="mt-1 text-sm text-slate-600">{item.message}</p><p className="mt-2 text-xs text-muted">{formatManilaDate(item.created_at)}</p></button>)}</div></section><ResidentMobileNav active="resident-notifications" onNav={onNav}/></div></div>
+}
+
+function AdminResidents({ onNav, screen }: { onNav: (s: Screen) => void; screen: Screen }) {
+  const { addressOptions, addressOptionsReady, addressOptionsError } = useContext(CivicContext)
+  const [residents, setResidents] = useState<ApiResident[] | null>(null)
+  const [search, setSearch] = useState("")
+  const [addressFilter, setAddressFilter] = useState("all")
+  const [error, setError] = useState("")
+  const [showAdd, setShowAdd] = useState(false)
+  const [selectedId, setSelectedId] = useState<number | null>(null)
+  const load = async (q = search, address = addressFilter) => {
+    try { setError(""); setResidents(await api.residents({ q, address })) }
+    catch (e) { setError(e instanceof Error ? e.message : "Could not load residents.") }
+  }
+  useEffect(() => { const timer = window.setTimeout(() => { void load() }, 250); return () => window.clearTimeout(timer) }, [search, addressFilter])
+  const columns = "md:grid-cols-[2fr_2.5fr_2fr_5rem]"
+
+  return (
+    <div className="flex h-full min-w-0">
+      <AdminSidebar screen={screen} onNav={onNav} />
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-paper">
+        <WorkspaceHeader role="admin" onNav={onNav} />
+        <div className="flex-1 overflow-y-auto px-4 py-5 md:px-8 md:py-8">
+          <div className="mx-auto w-full max-w-6xl">
+            <div className="mb-6 flex items-end justify-between gap-4">
+              <div>
+                <h1 className="h-title">Residents</h1>
+                <p className="mt-1 text-sm text-muted">Search and manage the resident registry.</p>
+              </div>
+              <button onClick={() => setShowAdd(true)} disabled={!addressOptionsReady} className="min-h-11 shrink-0 rounded-lg bg-brand px-4 text-sm font-semibold text-white hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-wait disabled:opacity-60">Add Resident</button>
+            </div>
+            {error && <p role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</p>}
+            {!residents && !error && <p role="status" className="rounded-2xl border border-line bg-white p-5 text-sm font-semibold text-muted">Loading residents…</p>}
+            {residents && (
+              <>
+                <div className="mb-4 flex flex-wrap gap-3">
+                  <label className="field-label min-w-44">
+                    Address
+                    <select disabled={!addressOptionsReady || Boolean(addressOptionsError)} value={addressFilter} onChange={(event) => setAddressFilter(event.target.value)} className="input">
+                      <option value="all">All addresses</option>
+                      {addressOptions.map((item) => <option key={item} value={item}>{item}</option>)}
+                    </select>
+                  </label>
+                  {addressOptionsError && <p role="alert" className="self-end pb-3 text-sm text-red-700">{addressOptionsError}</p>}
+                  <label className="field-label min-w-56 flex-1">
+                    Search
+                    <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Name, address, email, or phone" className="input" />
+                  </label>
+                </div>
+                {!residents ? <p role="status" className="rounded-2xl border border-line bg-white p-5 text-sm text-muted">Loading residents…</p> : residents.length === 0 ? (
+                  <div className="rounded-2xl border border-line bg-white px-5 py-12 text-center">
+                    <p className="font-semibold text-ink">No residents match</p>
+                    <p className="mt-1 text-sm text-muted">Try another address or search term.</p>
+                  </div>
+                ) : (
+                  <div className="overflow-hidden rounded-2xl border border-line bg-white">
+                    <div className={`hidden gap-4 border-b border-line bg-slate-50 px-5 py-3 text-xs font-bold text-muted md:grid ${columns}`}>
+                      <span>Full name</span><span>Where they live</span><span>Email</span><span className="text-right">Reports</span>
+                    </div>
+                    <ul className="divide-y divide-line">
+                      {residents.map((resident) => (
+                        <li key={resident.id} className={`grid gap-2 px-5 py-4 md:items-center md:gap-4 ${columns}`}>
+                          <button onClick={() => setSelectedId(resident.id)} className="flex min-w-0 items-center gap-3 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
+                            <div aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-brand-soft text-xs font-bold text-brand">{initials(resident.name)}</div>
+                            <span className="min-w-0"><span className="block truncate font-bold text-ink">{resident.name}</span><span className="block text-xs text-muted">{resident.account_status === "registered" ? "Account registered" : "No account"}</span></span>
+                          </button>
+                          <p className="flex min-w-0 items-start gap-2 break-words text-sm text-ink"><span className="shrink-0 text-muted"><PinIcon /></span>{resident.address || "Not provided"}</p>
+                          <p className="break-all text-sm text-muted">{resident.contact_email || resident.account_email || "No email provided"}</p>
+                          <div className="text-sm md:text-right"><b>{resident.reports}</b> <span className="text-muted">reports</span></div>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+        <AdminMobileNav screen={screen} onNav={onNav} />
+      </div>
+      {showAdd && <ResidentProfileDialog mode="create" addresses={addressOptions} onClose={() => setShowAdd(false)} onSaved={async id => { setShowAdd(false); await load("", "all"); setSelectedId(id) }} />}
+      {selectedId !== null && <ResidentProfileDialog mode="edit" residentId={selectedId} addresses={addressOptions} onClose={() => setSelectedId(null)} onSaved={async () => { setSelectedId(null); await load() }} />}
+    </div>
+  )
+}
+
+type ResidentDraft = { given_name: string; middle_name: string; last_name: string; date_of_birth: string; sex: ResidentProfileInput["sex"]; civil_status: ResidentProfileInput["civil_status"]; contact_number: string; contact_email: string; purok: string; permanent_address: string }
+const emptyResidentDraft: ResidentDraft = { given_name: "", middle_name: "", last_name: "", date_of_birth: "", sex: "Prefer not to say", civil_status: "Single", contact_number: "", contact_email: "", purok: "", permanent_address: "" }
+function toResidentDraft(resident: ApiResident): ResidentDraft { return { given_name: resident.given_name, middle_name: resident.middle_name ?? "", last_name: resident.last_name, date_of_birth: resident.date_of_birth, sex: resident.sex, civil_status: resident.civil_status, contact_number: resident.contact_number ?? "", contact_email: resident.contact_email ?? "", purok: resident.purok, permanent_address: resident.address ?? "" } }
+function ResidentProfileDialog({ mode, residentId, addresses, onClose, onSaved }: { mode: "create" | "edit"; residentId?: number; addresses: string[]; onClose: () => void; onSaved: (id: number) => Promise<void> }) {
+  const [profile, setProfile] = useState<ApiResident | null>(null); const [draft, setDraft] = useState<ResidentDraft>(emptyResidentDraft); const [code, setCode] = useState<string | null>(null); const [codeStatus, setCodeStatus] = useState<ApiResident["code_status"] | null>(null); const [error, setError] = useState(""); const [busy, setBusy] = useState(false); const [editing, setEditing] = useState(mode === "create")
+  const update = (key: keyof ResidentDraft, value: string) => setDraft(current => ({ ...current, [key]: value }))
+  const load = async () => { if (!residentId) return; const row = await api.resident(residentId); setProfile(row); setDraft(toResidentDraft(row)); const codeResult = await api.residentCode(residentId); setCode(codeResult.code); setCodeStatus(codeResult.status) }
+  useEffect(() => { if (mode === "edit") void load().catch(e => setError(e instanceof Error ? e.message : "Could not load resident.")) }, [residentId])
+  useEffect(() => { const close = (event: KeyboardEvent) => event.key === "Escape" && onClose(); window.addEventListener("keydown", close); return () => window.removeEventListener("keydown", close) }, [onClose])
+  const save = async (event: React.FormEvent) => { event.preventDefault(); setBusy(true); setError(""); try { const input: ResidentProfileInput = { ...draft, middle_name: draft.middle_name || null, contact_number: draft.contact_number || null, contact_email: draft.contact_email || null }; const result = mode === "create" ? await api.createResident(input) : await api.updateResident(residentId!, input); if (mode === "create") await onSaved(result.id); else { await load(); setEditing(false) } } catch (e) { setError(e instanceof Error ? e.message : "Could not save resident.") } finally { setBusy(false) } }
+  const reissue = async () => { if (!profile || !window.confirm("Reissue this resident’s registration code? The current code will stop working.")) return; setError(""); try { await api.changeResidentCode(profile.id, "reissue"); await load() } catch (e) { setError(e instanceof Error ? e.message : "Could not reissue code.") } }
+  const revoke = async () => { if (!profile || !window.confirm("Revoke this registration code? It can no longer be used.")) return; setError(""); try { await api.changeResidentCode(profile.id, "revoke"); await load() } catch (e) { setError(e instanceof Error ? e.message : "Could not revoke code.") } }
+  const age = profile?.date_of_birth ? residentAge(profile.date_of_birth) : null
+  const field = (label: string, key: keyof ResidentDraft, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => <label className="field-label">{label}{props.required && <span className="text-red-600"> *</span>}<input {...props} value={draft[key] as string} onChange={event => update(key, event.target.value)} className="input" /></label>
+  return <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-slate-950/55 p-3 sm:p-6" onMouseDown={event => event.target === event.currentTarget && onClose()}><section role="dialog" aria-modal="true" aria-labelledby="resident-dialog-title" className="my-auto max-h-[94vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-line bg-white p-5 shadow-xl sm:p-7"><div className="flex items-start justify-between gap-4"><div><h2 id="resident-dialog-title" className="text-xl font-bold text-ink">{mode === "create" ? "Add resident" : profile?.name ?? "Resident profile"}</h2><p className="mt-1 text-sm text-muted">{mode === "create" ? "Enter the resident’s details for the registry." : "Resident profile and account information."}</p></div><button type="button" onClick={onClose} aria-label="Close resident profile" className="grid h-10 w-10 place-items-center rounded-lg text-xl text-muted hover:bg-paper">×</button></div>
+    {error && <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+    {mode === "edit" && !profile ? <p role="status" className="mt-5 text-sm text-muted">Loading profile…</p> : editing ? <form onSubmit={save} className="mt-5 space-y-5"><fieldset><legend className="mb-3 text-sm font-bold text-ink">Personal information</legend><div className="grid gap-3 sm:grid-cols-2">{field("First name", "given_name", { required: true, maxLength: 80, autoComplete: "given-name" })}{field("Middle name", "middle_name", { maxLength: 80, autoComplete: "additional-name" })}{field("Last name", "last_name", { required: true, maxLength: 80, autoComplete: "family-name" })}{field("Date of birth", "date_of_birth", { required: true, type: "date" })}<label className="field-label">Sex<select value={draft.sex} onChange={event => update("sex", event.target.value)} className="input">{["Female", "Male", "Prefer not to say"].map(value => <option key={value}>{value}</option>)}</select></label><label className="field-label">Civil status<select value={draft.civil_status} onChange={event => update("civil_status", event.target.value)} className="input">{["Single", "Married", "Widowed", "Separated"].map(value => <option key={value}>{value}</option>)}</select></label></div></fieldset><fieldset><legend className="mb-3 text-sm font-bold text-ink">Contact information</legend><div className="grid gap-3 sm:grid-cols-2">{field("Contact number", "contact_number", { type: "tel", maxLength: 32, autoComplete: "tel" })}{field("Email address", "contact_email", { type: "email", maxLength: 190, autoComplete: "email" })}</div></fieldset><fieldset><legend className="mb-3 text-sm font-bold text-ink">Residential information</legend><div className="grid gap-3 sm:grid-cols-2">{field("Purok", "purok", { required: true, maxLength: 80, placeholder: "Purok 1" })}<label className="field-label">Barangay address <span className="text-red-600">*</span><select required value={draft.permanent_address} onChange={event => update("permanent_address", event.target.value)} className="input"><option value="">Choose address</option>{addresses.map(address => <option key={address}>{address}</option>)}</select></label></div></fieldset><div className="flex justify-end gap-2 border-t border-line pt-4"><button type="button" onClick={() => mode === "create" ? onClose() : (setDraft(toResidentDraft(profile!)), setEditing(false))} className="min-h-10 rounded-lg border border-line px-4 text-sm font-semibold text-ink">Cancel</button><button disabled={busy} className="min-h-10 rounded-lg bg-brand px-4 text-sm font-semibold text-white disabled:opacity-60">{busy ? "Saving…" : "Save resident"}</button></div></form> : profile && <><div className="mt-5 grid gap-3 sm:grid-cols-2"><ResidentInfo title="Personal information" rows={[["Full name", profile.name], ["Date of birth", formatManilaDate(profile.date_of_birth, true)], ["Age", age === null ? "Not provided" : `${age} years`], ["Sex", profile.sex], ["Civil status", profile.civil_status]]}/><ResidentInfo title="Contact information" rows={[["Contact number", profile.contact_number || "Not provided"], ["Email address", profile.contact_email || "Not provided"]]}/><ResidentInfo title="Residential information" rows={[["Address", profile.address || "Not provided"], ["Purok", profile.purok || "Not provided"]]}/><ResidentInfo title="Account information" rows={[["Account", profile.account_status === "registered" ? "Registered" : "Not registered"], ["Account email", profile.account_email || "Not provided"], ["Reports", String(profile.reports)]]}/></div><section className="mt-4 rounded-xl border border-line p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-sm font-bold text-ink">Registration code</h3><p className="mt-1 text-xs text-muted">Status: {codeStatus ?? profile.code_status} · Expires {formatManilaDate(profile.code_expires_at, true)}</p></div>{profile.account_status === "not_registered" && (codeStatus === "available" ? <button onClick={revoke} className="min-h-9 rounded-lg border border-red-200 px-3 text-xs font-semibold text-red-700">Revoke</button> : <button onClick={reissue} className="min-h-9 rounded-lg border border-line px-3 text-xs font-semibold text-brand">Reissue code</button>)}</div>{code && <p className="mt-3 inline-flex rounded-lg bg-blue-50 px-3 py-2 font-mono text-lg font-bold tracking-[.25em] text-blue-950" aria-label="Registration code">{code}</p>}{profile.account_status === "registered" && <p className="mt-2 text-sm text-muted">This resident has already registered.</p>}</section><div className="mt-5 flex justify-end"><button onClick={() => setEditing(true)} className="min-h-10 rounded-lg bg-brand px-4 text-sm font-semibold text-white">Edit profile</button></div></>}
+  </section></div>
+}
+function ResidentInfo({ title, rows }: { title: string; rows: [string, string][] }) { return <section className="rounded-xl border border-line bg-slate-50/70 p-4"><h3 className="text-sm font-bold text-ink">{title}</h3><dl className="mt-3 space-y-2">{rows.map(([label, value]) => <div key={label} className="grid grid-cols-[7rem_1fr] gap-2 text-sm"><dt className="text-muted">{label}</dt><dd className="break-words font-medium text-ink">{value || "Not provided"}</dd></div>)}</dl></section> }
+function residentAge(dateOfBirth: string): number { const today = new Date(); const birth = new Date(`${dateOfBirth}T00:00:00`); return today.getFullYear() - birth.getFullYear() - (today.getMonth() < birth.getMonth() || (today.getMonth() === birth.getMonth() && today.getDate() < birth.getDate()) ? 1 : 0) }
 
 function PhotoOnlyModelCard({ photo }: { photo?: string }) {
   const [result, setResult] = useState<ImageModelResult | null>(null)
@@ -2616,7 +2518,6 @@ function AdminReview({
       status?: Status
       category?: Category
       priority?: Priority
-      verified?: boolean
       comment?: string
     },
   ) => Promise<void>
@@ -2637,7 +2538,6 @@ function AdminReview({
   )
   const [categoryChanged, setCategoryChanged] = useState(false)
   const [priorityChanged, setPriorityChanged] = useState(false)
-  const [verifiedConfirmed, setVerifiedConfirmed] = useState(false)
   const [comment, setComment] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
@@ -2649,7 +2549,6 @@ function AdminReview({
     status?: Status
     category?: Category
     priority?: Priority
-    verified?: boolean
     comment?: string
   }) => {
     setBusy(true)
@@ -2668,24 +2567,25 @@ function AdminReview({
     status !== report.status ||
     (categoryChanged && Boolean(category)) ||
     (priorityChanged && Boolean(priority)) ||
-    (report.needsVerification && verifiedConfirmed) ||
     Boolean(comment.trim())
   const saveChanges = () => {
     const updates: {
       status?: Status
       category?: Category
       priority?: Priority
-      verified?: boolean
       comment?: string
     } = {}
     if (status !== report.status) updates.status = status
     if (categoryChanged && category) updates.category = category
     if (priorityChanged && priority) updates.priority = priority
-    if (report.needsVerification && verifiedConfirmed) updates.verified = true
     if (comment.trim()) updates.comment = comment.trim()
     if (Object.keys(updates).length)
       void run(updates).then((saved) => {
-        if (saved) setComment("")
+        if (saved) {
+          setComment("")
+          setCategoryChanged(false)
+          setPriorityChanged(false)
+        }
       })
   }
   const acceptAI = () => {
@@ -2712,7 +2612,8 @@ function AdminReview({
   return (
     <div className="flex h-full">
       <AdminSidebar screen={screen} onNav={onNav} />
-      <div className="flex-1 overflow-y-auto bg-[#F0F4FF]">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-paper">
+        <WorkspaceHeader role="admin" onNav={onNav} />
         <div className="flex items-center gap-3 border-b bg-white px-5 py-5 md:px-8">
           <button
             onClick={onBack}
@@ -2723,13 +2624,13 @@ function AdminReview({
           </button>
           <div className="flex-1">
             <p className="text-xs text-slate-500">
-              {report.id} · {report.resident}
+              {report.id} · {report.resident}{report.isSynthetic ? " · SYNTHETIC DEMO DATA" : ""}
             </p>
             <h1 className="text-lg font-bold">Review Report</h1>
           </div>
           <StatusPill status={report.status} />
         </div>
-        <div className="grid max-w-5xl grid-cols-1 gap-6 p-5 md:grid-cols-2 md:p-8">
+        <div className="min-h-0 flex-1 overflow-y-auto"><div className="mx-auto max-w-6xl space-y-6 p-5 pb-8 md:p-8">
           <section className="space-y-4">
             <h2 className="text-xs font-semibold uppercase text-slate-400">
               Resident submission
@@ -2762,10 +2663,9 @@ function AdminReview({
               </div>
             ) : null}
           </section>
+          <div className="grid gap-5 xl:grid-cols-2">
           <section className="space-y-4">
-            <h2 className="text-xs font-semibold uppercase text-slate-400">
-              AI triage and admin decision
-            </h2>
+            <h2 className="text-sm font-bold uppercase tracking-wide text-ink">AI TRIAGE</h2>
             <div className="rounded-2xl border border-indigo-200 bg-white p-4">
               <div className="flex items-center justify-between">
                 <AIBadge />
@@ -2806,7 +2706,7 @@ function AdminReview({
                   )}
                   {report.aiCategory && report.aiPriority && (
                     <button
-                      disabled={busy || statusLocked}
+                      disabled={busy || statusLocked || report.reviewed}
                       onClick={acceptAI}
                       className="mt-2 min-h-11 rounded-lg border border-indigo-200 px-3 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-50"
                     >
@@ -2823,16 +2723,20 @@ function AdminReview({
               )}
             </div>
             {report.photo && <PhotoOnlyModelCard photo={report.photo} />}
+          </section>
+          <section className="space-y-4">
+            <h2 className="text-sm font-bold uppercase tracking-wide text-ink">ADMIN DECISION</h2>
             <div className="rounded-2xl border bg-white p-4">
+              <div className="mb-4 flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2 text-sm"><span className="text-muted">Labeled As</span><strong className="text-ink">{report.reviewed ? `${report.category} · ${report.priority}` : "Awaiting initial decision"}</strong></div>
               <p className="mb-3 text-xs font-semibold uppercase text-slate-400">
-                Final admin values
+                Final Admin values
               </p>
               <div className="grid grid-cols-2 gap-3">
                 <label className="text-xs text-slate-500">
-                  Category
+                  Final Admin Category
                   <select
                     value={category}
-                    disabled={statusLocked}
+                    disabled={statusLocked || report.reviewed}
                     onChange={(e) => {
                       setCategory(e.target.value as Category | "")
                       setCategoryChanged(true)
@@ -2846,10 +2750,10 @@ function AdminReview({
                   </select>
                 </label>
                 <label className="text-xs text-slate-500">
-                  Priority
+                  Final Admin Priority
                   <select
                     value={priority}
-                    disabled={statusLocked}
+                    disabled={statusLocked || report.reviewed}
                     onChange={(e) => {
                       setPriority(e.target.value as Priority | "")
                       setPriorityChanged(true)
@@ -2865,19 +2769,6 @@ function AdminReview({
                   </select>
                 </label>
               </div>
-              {report.needsVerification && (
-                <label className="mt-4 flex items-start gap-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-900">
-                  <input
-                    type="checkbox"
-                    checked={verifiedConfirmed}
-                    disabled={statusLocked}
-                    onChange={(e) => setVerifiedConfirmed(e.target.checked)}
-                    className="mt-0.5"
-                  />
-                  I reviewed the issue/photo and confirm it no longer needs
-                  verification.
-                </label>
-              )}
               <div className="mt-4">
                 <label
                   htmlFor="report-status"
@@ -2945,7 +2836,7 @@ function AdminReview({
             </div>
             <div className="rounded-2xl border bg-white p-4">
               <p className="mb-3 text-xs font-semibold uppercase text-slate-400">
-                Comments visible to resident
+                Comments Visible to Resident
               </p>
               {report.adminComments?.map((item) => (
                 <div key={item.id} className="mb-2 rounded-xl bg-slate-50 p-3">
@@ -2962,7 +2853,9 @@ function AdminReview({
               </p>
             )}
           </section>
-        </div>
+          </div>
+        </div></div>
+        <AdminMobileNav screen={screen} onNav={onNav} />
       </div>
     </div>
   )
@@ -2997,6 +2890,7 @@ function toReport(data: ApiReport, user: User): Report {
     aiConfidence: data.ai_confidence,
     aiReason: data.ai_reason,
     needsVerification: Boolean(data.needs_verification),
+    isSynthetic: Boolean(data.is_synthetic),
 
     aiCategory: data.ai_category,
 
@@ -3015,6 +2909,16 @@ function toReport(data: ApiReport, user: User): Report {
   } as Report
 }
 
+function PasswordChangeScreen({ onComplete }: { onComplete: () => void }) {
+  const [current, setCurrent] = useState("")
+  const [next, setNext] = useState("")
+  const [confirm, setConfirm] = useState("")
+  const [error, setError] = useState("")
+  const [busy, setBusy] = useState(false)
+  const checks = passwordRuleChecks(next)
+  return <main className="grid h-full place-items-center bg-paper p-5"><form className="w-full max-w-md space-y-4 rounded-2xl border border-line bg-white p-6" onSubmit={async (event) => { event.preventDefault(); setError(""); if (!checks.every(Boolean) || next !== confirm) { setError(next !== confirm ? "Passwords do not match." : "Use at least 10 characters with upper and lowercase letters, a number, and a symbol."); return } setBusy(true); try { await api.changePassword(current, next); onComplete() } catch (e) { setError(e instanceof Error ? e.message : "Could not change password.") } finally { setBusy(false) } }}><h1 className="text-xl font-bold">Change your password</h1><p className="text-sm text-muted">Set a new password to continue.</p><label className="field-label">Current password<input required type="password" autoComplete="current-password" value={current} onChange={e => setCurrent(e.target.value)} className="input" /></label><label className="field-label">New password<input required type="password" autoComplete="new-password" value={next} onChange={e => setNext(e.target.value)} className="input" /></label><label className="field-label">Confirm new password<input required type="password" autoComplete="new-password" value={confirm} onChange={e => setConfirm(e.target.value)} className="input" /></label>{error && <p role="alert" className="text-sm text-red-700">{error}</p>}<button disabled={busy} className="min-h-11 rounded-xl bg-brand px-5 font-semibold text-white disabled:opacity-50">{busy ? "Saving…" : "Save new password"}</button></form></main>
+}
+
 export default function App() {
   const [screen, setScreen] = useState<Screen>(
     () => readRoute().screen ?? "onboarding",
@@ -3022,8 +2926,12 @@ export default function App() {
   const [reports, setReports] = useState<Report[]>([])
   const [selectedReport, setSelectedReport] = useState<Report | null>(null)
   const [currentUser, setCurrentUser] = useState<User | null>(null)
+  const [addressOptions, setAddressOptions] = useState<string[]>([])
+  const [addressOptionsReady, setAddressOptionsReady] = useState(false)
+  const [addressOptionsError, setAddressOptionsError] = useState("")
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(true)
+  const [notificationCount, setNotificationCount] = useState(0)
   const autoTriageTimes = useRef(new Map<number, number>())
 
   useEffect(() => {
@@ -3039,6 +2947,28 @@ export default function App() {
     window.addEventListener("civicai:session-expired", expireSession)
     return () =>
       window.removeEventListener("civicai:session-expired", expireSession)
+  }, [currentUser?.id])
+
+  useEffect(() => {
+    let active = true
+    if (!currentUser || currentUser.must_change_password) {
+      setAddressOptions([])
+      setAddressOptionsReady(false)
+      setAddressOptionsError("")
+      return () => { active = false }
+    }
+    setAddressOptionsReady(false)
+    setAddressOptionsError("")
+    api.addresses()
+      .then((options) => active && setAddressOptions(options))
+      .catch((e) => {
+        if (!active) return
+        const message = e instanceof Error ? e.message : "Could not load official addresses."
+        setAddressOptionsError(message)
+        setError(message)
+      })
+      .finally(() => active && setAddressOptionsReady(true))
+    return () => { active = false }
   }, [currentUser?.id])
 
   const refreshReports = async (user: User) => {
@@ -3068,6 +2998,7 @@ export default function App() {
       .then(async (user) => {
         if (!active) return
         setCurrentUser(user)
+        if (user.must_change_password) { setScreen("password-change"); return }
         const route = readRoute()
         const validForRole =
           route.screen &&
@@ -3098,6 +3029,15 @@ export default function App() {
   }, [])
 
   useEffect(() => {
+    if (!currentUser || currentUser.role !== "resident" || currentUser.must_change_password) { setNotificationCount(0); return }
+    let active = true
+    const refresh = () => { if (document.visibilityState === "visible") api.notifications().then(data => active && setNotificationCount(data.unread_count)).catch(() => {}) }
+    refresh()
+    const timer = window.setInterval(refresh, 20000)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [currentUser?.id, currentUser?.role, currentUser?.must_change_password])
+
+  useEffect(() => {
     if (!currentUser || loading || screen === "onboarding") return
     const url = new URL(window.location.href)
     url.searchParams.set("screen", screen)
@@ -3111,7 +3051,7 @@ export default function App() {
   }, [currentUser?.id, loading, screen, selectedReport?.reportId])
 
   useEffect(() => {
-    if (!currentUser || currentUser.role !== "admin") return
+    if (!currentUser || currentUser.role !== "admin" || currentUser.must_change_password) return
     const now = Date.now()
     reports.forEach((report) => {
       if (report.aiStatus !== "pending" && report.aiStatus !== "running") return
@@ -3126,8 +3066,9 @@ export default function App() {
   }, [currentUser?.id, currentUser?.role, reports])
 
   useEffect(() => {
-    if (!currentUser) return
+    if (!currentUser || currentUser.must_change_password) return
     const timer = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return
       api
         .reports()
         .then((rows) => {
@@ -3147,11 +3088,13 @@ export default function App() {
   const handleAuth = async (user: User) => {
     setCurrentUser(user)
     setError("")
+    if (user.must_change_password) { setScreen("password-change"); return }
     setScreen(user.role === "admin" ? "admin-dashboard" : "resident-home")
     await refreshReports(user)
   }
   const handleNav = async (next: Screen) => {
     if (next === "onboarding") {
+      if (!window.confirm("Sign out of CivicAI?")) return
       try {
         await api.logout()
       } catch {
@@ -3170,7 +3113,6 @@ export default function App() {
       status?: Status
       category?: Category
       priority?: Priority
-      verified?: boolean
       comment?: string
     },
   ) => {
@@ -3196,12 +3138,6 @@ export default function App() {
       throw new Error(
         "Photo uploaded, but AI could not review the report. Staff can review it manually.",
       )
-  }
-  const handleSaveAddress = async (address: string) => {
-    const result = await api.updateProfile(address)
-    setCurrentUser((user) =>
-      user ? { ...user, permanent_address: result.permanent_address } : user,
-    )
   }
   const handleCreateReport = async (
     description: string,
@@ -3266,6 +3202,7 @@ export default function App() {
         </div>
       )
     if (!currentUser) return <Onboarding onSelect={handleAuth} />
+    if (screen === "password-change" || currentUser.must_change_password) return <PasswordChangeScreen onComplete={async () => { const updated = { ...currentUser, must_change_password: false }; setCurrentUser(updated); setScreen(updated.role === "admin" ? "admin-dashboard" : "resident-home"); try { await refreshReports(updated) } catch {} }} />
     switch (screen) {
       case "resident-home":
         return (
@@ -3314,9 +3251,10 @@ export default function App() {
             onNav={handleNav}
             screen={screen}
             user={currentUser}
-            onSaveAddress={handleSaveAddress}
           />
         )
+      case "resident-notifications":
+        return <ResidentNotifications onNav={handleNav} screen={screen} onOpenReport={id => { const found = reports.find(r => r.reportId === id); if (found) { setSelectedReport(found); setScreen("resident-detail") } }} />
       case "admin-dashboard":
         return (
           <AdminDashboard
@@ -3337,6 +3275,8 @@ export default function App() {
             screen={screen}
           />
         )
+      case "admin-residents":
+        return <AdminResidents onNav={handleNav} screen={screen} />
       case "admin-review":
         return selectedReport ? (
           <AdminReview
@@ -3355,7 +3295,7 @@ export default function App() {
   }
 
   return (
-    <CivicContext.Provider value={{ user: currentUser, reports }}>
+    <CivicContext.Provider value={{ user: currentUser, reports, addressOptions, addressOptionsReady, addressOptionsError, notificationCount }}>
       <div className="fixed inset-0 flex flex-col overflow-hidden">
         {error && (
           <div

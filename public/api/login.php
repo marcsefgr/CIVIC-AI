@@ -34,4 +34,9 @@ $pdo->prepare('DELETE FROM login_attempts WHERE bucket_key = ?')->execute([$buck
 $pdo->commit();
 session_regenerate_id(true);
 $_SESSION['uid'] = (int)$u['id'];
-out(user());
+$_SESSION['started'] = time();
+$_SESSION['last_seen'] = time();
+$_SESSION['csrf'] = bin2hex(random_bytes(32));
+$me = user();
+$me['csrf_token'] = csrf_token();
+out($me);

@@ -1,6 +1,7 @@
 <?php
 require __DIR__ . '/../../src/auth.php';
 $u = require_login();
+require_csrf();
 $admin = $u['role'] === 'admin';
 $rid = (int)(input()['report_id'] ?? 0);
 ignore_user_abort(true);

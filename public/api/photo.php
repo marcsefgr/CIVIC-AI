@@ -1,6 +1,7 @@
 <?php
 require __DIR__ . '/../../src/auth.php';
 $u = require_login();
+if ($_SERVER['REQUEST_METHOD'] === 'POST') require_csrf();
 $dir = __DIR__ . '/../../storage/uploads/';
 
 function saveStrippedPhoto(string $source, string $destination, string $mime): bool
@@ -90,11 +91,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 // Serve a photo only to its owner or an admin
-$s = db()->prepare('SELECT p.file_name, p.mime, r.user_id FROM report_photos p JOIN reports r ON r.id = p.report_id WHERE p.id = ?');
+$s = db()->prepare('SELECT p.file_name, p.mime, p.sha256, r.user_id FROM report_photos p JOIN reports r ON r.id = p.report_id WHERE p.id = ?');
 $s->execute([(int)($_GET['id'] ?? 0)]);
 $p = $s->fetch();
 if (!$p || ($u['role'] !== 'admin' && $p['user_id'] != $u['id'])) out(['error' => 'Not found'], 404);
+$etag = '"' . $p['sha256'] . '"';
 header('Content-Type: ' . $p['mime']);
 header('X-Content-Type-Options: nosniff');
-header('Cache-Control: private, max-age=3600');
+header('ETag: ' . $etag);
+header('Cache-Control: private, no-cache');
+if (($_SERVER['HTTP_IF_NONE_MATCH'] ?? '') === $etag) {
+    http_response_code(304);
+    exit;
+}
 readfile($dir . $p['file_name']);

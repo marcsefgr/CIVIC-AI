@@ -1,59 +1,69 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700;800&display=swap');
 @import 'tailwindcss';
 
-@theme inline {
-  --font-sans: ui-sans-serif, system-ui, sans-serif;
-
-  --color-background: #ffffff;
-  --color-foreground: #0F172A;
+@theme {
+  --font-sans: 'Public Sans', ui-sans-serif, system-ui, sans-serif;
+  --color-background: #f4f6f9;
+  --color-foreground: #12203a;
   --color-card: #ffffff;
-  --color-card-foreground: #0F172A;
-  --color-primary: #2357C3;
+  --color-card-foreground: #12203a;
+  --color-primary: #1f4fbf;
   --color-primary-foreground: #ffffff;
-  --color-secondary: #F1F5F9;
+  --color-secondary: #edf1f6;
   --color-secondary-foreground: #334155;
-  --color-muted: #F8FAFC;
-  --color-muted-foreground: #64748B;
-  --color-accent: #2357C3;
+  --color-muted: #5b677a;
+  --color-muted-foreground: #5b677a;
+  --color-accent: #1f4fbf;
   --color-accent-foreground: #ffffff;
-  --color-border: #E2E8F0;
-  --color-ring: #2357C3;
+  --color-border: #e2e7ef;
+  --color-ring: #1f4fbf;
+  --color-paper: #f4f6f9;
+  --color-ink: #12203a;
+  --color-line: #e2e7ef;
+  --color-navy: #0d1b3e;
+  --color-brand: #1f4fbf;
+  --color-brand-dark: #173c93;
+  --color-brand-soft: #eaf0fd;
+  --color-ai: #5b4fd6;
+  --color-ai-soft: #f1effe;
+  --color-ai-line: #d9d4fb;
+  --color-ok: #0f8a5f;
+  --color-warn: #b45f06;
+  --color-bad: #c62f2f;
+  --color-status-submitted: #8793a5;
+  --color-status-review: #b45f06;
+  --color-status-progress: #1f4fbf;
+  --color-status-resolved: #0f8a5f;
+  --color-status-rejected: #c62f2f;
+  --color-ai-surface: #f1effe;
+  --color-ai-border: #d9d4fb;
+  --color-ai-text: #5145b8;
   --radius: 12px;
-
-  /* status */
-  --color-status-submitted: #94A3B8;
-  --color-status-review: #F59E0B;
-  --color-status-progress: #3B82F6;
-  --color-status-resolved: #10B981;
-  --color-status-rejected: #EF4444;
-
-  /* AI suggestion surface */
-  --color-ai-surface: #EEF2FF;
-  --color-ai-border: #C7D2FE;
-  --color-ai-text: #4338CA;
 }
 
-* {
-  box-sizing: border-box;
-  -webkit-tap-highlight-color: transparent;
-}
-
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body, #root { min-height: 100%; }
 body {
+  margin: 0;
   font-family: var(--font-sans);
-  background: #F1F5F9;
-  color: #0F172A;
+  background: #f4f6f9;
+  color: #12203a;
   -webkit-font-smoothing: antialiased;
 }
-
-/* Keep scrollable notices and long descriptions visibly scrollable. */
 ::-webkit-scrollbar { width: 8px; height: 8px; }
-::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
+::-webkit-scrollbar-thumb { background: #cbd3df; border-radius: 999px; }
 ::-webkit-scrollbar-track { background: transparent; }
-* { scrollbar-width: thin; scrollbar-color: #cbd5e1 transparent; }
+* { scrollbar-width: thin; scrollbar-color: #cbd3df transparent; }
 input, textarea { caret-color: currentColor; }
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; }
-button:focus-visible, a:focus-visible, select:focus-visible {
-  outline: 3px solid #60a5fa;
+button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible {
+  outline: 3px solid #7ba1fa;
   outline-offset: 2px;
+}
+
+@layer components {
+  .h-title { @apply text-2xl font-extrabold tracking-tight text-ink md:text-3xl; }
+  .field-label { @apply flex flex-col gap-2 text-sm font-semibold text-ink; }
+  .input { @apply min-h-11 rounded-xl border border-line bg-white px-3 py-2 text-sm font-normal text-ink placeholder:text-muted focus:border-brand; }
 }

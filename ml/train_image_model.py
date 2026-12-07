@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
+import os
 import re
+import tempfile
 from datetime import date
 from pathlib import Path
 
@@ -59,7 +62,35 @@ def extract_hog(path: Path) -> np.ndarray:
     ).astype(np.float32)
 
 
+def resolve_output(path: str | None, allow_overwrite: bool) -> Path:
+    """Return the model destination, refusing to clobber an existing artifact."""
+    destination = Path(path).expanduser() if path else MODEL_OUT
+    if destination.exists() and not allow_overwrite:
+        digest = hashlib.sha256(destination.read_bytes()).hexdigest()
+        raise SystemExit(
+            f"Refusing to overwrite {destination}\n"
+            f"existing sha256: {digest}\n"
+            "Write a candidate with --out PATH, or replace this file with "
+            "--allow-overwrite."
+        )
+    return destination
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Train the CivicAI photo classifier.")
+    parser.add_argument(
+        "--out",
+        metavar="PATH",
+        help=f"output model path (default: {MODEL_OUT})",
+    )
+    parser.add_argument(
+        "--allow-overwrite",
+        action="store_true",
+        help="replace an existing model file (without this, an existing file is refused)",
+    )
+    args = parser.parse_args()
+    model_out = resolve_output(args.out, args.allow_overwrite)
+
     examples: list[tuple[Path, str, str]] = []
     for folder_name, category in SOURCE_TO_CATEGORY.items():
         matches = list(DATA.rglob(folder_name))
@@ -158,6 +189,11 @@ def main() -> None:
             "Disansa et al. (2025), Road Issues Detection Dataset, DOI: 10.57967/hf/6188",
             "Proença and Simões (2020), TACO: Trash Annotations in Context",
         ],
+        "training_script": "ml/train_image_model.py",
+        "training_script_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        "source_folders": SOURCE_TO_CATEGORY,
+        "dataset_images_after_deduplication": len(y),
+        "dataset_split": {"train": len(train_idx), "holdout": len(test_idx)},
         "generated_on": date.today().isoformat(),
         "confidence_margin_threshold": 0.15,
         "source_labels_mapped": SOURCE_TO_CATEGORY,
@@ -171,7 +207,10 @@ def main() -> None:
             "Dataset images come from multiple sources and locations; local barangay accuracy may differ.",
         ],
     }
-    MODEL_OUT.parent.mkdir(parents=True, exist_ok=True)
+    model_out.parent.mkdir(parents=True, exist_ok=True)
+    previous_model_sha256 = (
+        hashlib.sha256(model_out.read_bytes()).hexdigest() if model_out.exists() else None
+    )
     coefficients = classifier.coef_
     intercepts = classifier.intercept_
     if len(classifier.classes_) == 2 and coefficients.shape[0] == 1:
@@ -184,7 +223,19 @@ def main() -> None:
         "coefficients": coefficients.tolist(),
         "intercepts": intercepts.tolist(),
     }
-    MODEL_OUT.write_text(json.dumps(model_payload, separators=(",", ":")), encoding="utf-8")
+    # Write a sibling temp file and rename it, so an interrupted run cannot leave
+    # a truncated model behind.
+    handle, temp_name = tempfile.mkstemp(
+        prefix=f".{model_out.name}.", suffix=".tmp", dir=model_out.parent
+    )
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+            stream.write(json.dumps(model_payload, separators=(",", ":")))
+        os.replace(temp_name, model_out)
+    except BaseException:
+        if os.path.exists(temp_name):
+            os.unlink(temp_name)
+        raise
 
     counts = {label: int((y == label).sum()) for label in sorted(set(y))}
     result = {
@@ -201,11 +252,12 @@ def main() -> None:
             "values": matrix.tolist(),
         },
         "confidence_coverage": coverage_rows,
-        "model_file": str(MODEL_OUT.relative_to(ROOT.parent)),
+        "model_file": str(model_out),
+        "previous_model_sha256": previous_model_sha256,
     }
     REPORT_OUT.write_text(json.dumps(result, indent=2), encoding="utf-8")
     print(json.dumps(result, indent=2))
-    print(f"Wrote model: {MODEL_OUT}")
+    print(f"Wrote model: {model_out}")
 
 
 if __name__ == "__main__":

@@ -1,33 +1,45 @@
 <?php
 // CLI: runs samples/manifest.csv through the real API (create report, upload photo, triage) and prints accuracy.
-// Usage: set CIVIC_EMAIL=admin@x.com & set CIVIC_PASS=... & php tools\eval_triage.php [--keep] [--limit=N]
+// Usage: set CIVIC_EMAIL=admin@x.com & set CIVIC_PASS=... & php tools\eval_triage.php [--keep] [--limit=N] [--location=P-1,...]
 // Test reports are owned by the account you log in as and are deleted at the end unless --keep is given.
+// The admin account must have a valid permanent address; sample manifest locations are not used.
 if (PHP_SAPI !== 'cli') exit('CLI only');
 require __DIR__ . '/../src/config.php';
+require __DIR__ . '/../src/address_options.php';
 
 $base = rtrim(getenv('CIVIC_BASE') ?: 'http://civicai.test', '/');
 $keep = in_array('--keep', $argv, true);
 $failedOnly = in_array('--failed-only', $argv, true);
 $limit = 999;
 foreach ($argv as $a) if (str_starts_with($a, '--limit=')) $limit = (int)substr($a, 8);
+$location = getenv('CIVIC_LOCATION') ?: 'P-1, Don Alejandro San Luis Agusan del Sur';
+foreach ($argv as $a) if (str_starts_with($a, '--location=')) $location = substr($a, 11);
+if (!in_array($location, civicai_address_options(), true))
+    exit("Invalid location. Use one of: " . implode(' | ', civicai_address_options()) . "\n");
 $jar = tempnam(sys_get_temp_dir(), 'ck');
+$csrf = '';
 
 function call(string $method, string $url, $body = null, bool $json = true): array
 {
-    global $jar;
+    global $jar, $csrf;
     $ch = curl_init($url);
     curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 90, CURLOPT_COOKIEJAR => $jar, CURLOPT_COOKIEFILE => $jar, CURLOPT_CUSTOMREQUEST => $method]);
-    if ($body !== null) {
-        curl_setopt($ch, CURLOPT_POSTFIELDS, $json ? json_encode($body) : $body);
-        if ($json) curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
-    }
+    $headers = [];
+    if ($json && $body !== null) $headers[] = 'Content-Type: application/json';
+    if ($csrf !== '') $headers[] = 'X-CSRF-Token: ' . $csrf;
+    if ($headers) curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+    if ($body !== null) curl_setopt($ch, CURLOPT_POSTFIELDS, $json ? json_encode($body) : $body);
     $res = curl_exec($ch);
     return [curl_getinfo($ch, CURLINFO_HTTP_CODE), json_decode((string)$res, true) ?? []];
 }
 
 [$c, $me] = call('POST', "$base/api/login.php", ['email' => getenv('CIVIC_EMAIL'), 'password' => getenv('CIVIC_PASS')]);
 if ($c !== 200) exit("Login failed ($c). Set CIVIC_EMAIL and CIVIC_PASS.\n");
+$csrf = (string)($me['csrf_token'] ?? '');
+if ($csrf === '') exit("Login did not return a CSRF token. Rebuild the API or check me.php.\n");
 if ($me['role'] !== 'admin') exit("Log in as an admin: residents don't receive the AI fields needed for scoring.\n");
+if (!in_array($me['permanent_address'] ?? '', civicai_address_options(), true))
+    exit("The admin account needs a valid permanent address in My Profile before running the evaluation.\n");
 
 $f = fopen(__DIR__ . '/../samples/manifest.csv', 'r');
 $hdr = array_map(fn($h) => trim($h, "\xEF\xBB\xBF \r\n"), fgetcsv($f));
@@ -65,7 +77,7 @@ $lv = ['Low' => 0, 'Medium' => 1, 'High' => 2, 'Urgent' => 3];
 
 foreach ($cases as $i => $t) {
     $path = __DIR__ . "/../samples/{$t['photo_folder']}/{$t['photo_file']}";
-    [$c, $rep] = call('POST', "$base/api/reports.php", ['description' => $t['description'], 'location' => $t['location'], 'synthetic_confirm' => true]);
+    [$c, $rep] = call('POST', "$base/api/reports.php", ['description' => $t['description'], 'location' => $location]);
     if ($c !== 201) { echo "{$t['test_id']}: create failed ($c)\n"; continue; }
     $ids[] = $rid = $rep['id'];
     [$c] = call('POST', "$base/api/photo.php", ['report_id' => $rid, 'photo' => new CURLFile($path)], false);

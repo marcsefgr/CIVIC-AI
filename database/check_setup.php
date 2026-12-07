@@ -59,6 +59,34 @@ try {
         ? "Login rate-limit migration: OK\n"
         : "Login rate-limit migration: NOT APPLIED (run php database/check_setup.php --apply-login-rate-limit-migration)\n";
 
+    echo in_array('report_audit', $tables, true)
+        ? "Report audit migration: OK\n"
+        : "Report audit migration: NOT APPLIED (apply database/008_report_audit.sql)\n";
+
+    $featureTables = ['resident_registry', 'resident_registration_codes', 'resident_registry_audit', 'notifications'];
+    $missingFeatures = array_values(array_diff($featureTables, $tables));
+    echo $missingFeatures
+        ? 'Resident access/report-notifications migration: NOT APPLIED (apply database/009_resident_access_notifications_assistance.sql; once only)' . "\n"
+        : "Resident access and report notifications migration: OK\n";
+
+    if (in_array('notifications', $tables, true)) {
+        $assistanceColumn = $pdo->query("SHOW COLUMNS FROM notifications LIKE 'assistance_id'")->fetch();
+        $remainingAssistanceTables = array_intersect(['assistance_requests', 'assistance_events', 'assistance_referrals'], $tables);
+        echo !$assistanceColumn && !$remainingAssistanceTables
+            ? "Assistance removal migration: OK\n"
+            : "Assistance removal migration: NOT APPLIED (apply database/011_remove_assistance.sql after backing up Assistance data)\n";
+    }
+
+    if (in_array('resident_registry', $tables, true) && in_array('resident_registration_codes', $tables, true)) {
+        $profileColumns = $pdo->query("SHOW COLUMNS FROM resident_registry")->fetchAll(PDO::FETCH_COLUMN);
+        $codeColumns = $pdo->query("SHOW COLUMNS FROM resident_registration_codes")->fetchAll(PDO::FETCH_COLUMN);
+        $profileReady = !array_diff(['given_name', 'middle_name', 'last_name', 'date_of_birth', 'sex', 'civil_status', 'contact_number', 'contact_email', 'purok'], $profileColumns);
+        $codesReady = !array_diff(['code_ciphertext', 'code_nonce', 'code_tag'], $codeColumns);
+        echo $profileReady && $codesReady
+            ? "Resident profiles/six-character code migration: OK\n"
+            : "Resident profiles/six-character code migration: NOT APPLIED (apply database/010_resident_profiles_six_character_codes.sql; once only)\n";
+    }
+
     $missing = array_values(array_diff($required, $tables));
     if ($missing) {
         echo 'Schema status: INCOMPLETE (missing ' . implode(', ', $missing) . ")\n";
