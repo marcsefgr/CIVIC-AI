@@ -26,7 +26,7 @@ export type ApiResident = {
   code_status: "available" | "used" | "expired" | "revoked"
   code_expires_at: string
 }
-export type ResidentProfileInput = Pick<ApiResident, "given_name" | "middle_name" | "last_name" | "date_of_birth" | "sex" | "civil_status" | "contact_number" | "contact_email" | "purok"> & { permanent_address: string }
+export type ResidentProfileInput = Pick<ApiResident, "given_name" | "middle_name" | "last_name" | "date_of_birth" | "sex" | "civil_status" | "contact_number" | "contact_email"> & { permanent_address: string }
 export type ApiNotification = {
   id: number
   report_id: number | null

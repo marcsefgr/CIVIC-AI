@@ -38,6 +38,10 @@ if (($hasCategory || $hasPriority) && !($hasCategory && $hasPriority)) {
     out(['error' => 'Set the initial final category and priority together'], 422);
 }
 $next = $set['status'] ?? $old;
+if ($old === 'Submitted' && $next === 'Submitted' && ($hasCategory || $hasPriority || $comment !== '')) {
+    $pdo->rollBack();
+    out(['error' => 'Choose a report status before saving the initial Admin review'], 422);
+}
 if (isset($set['status']) && $set['status'] === 'Submitted' && $old !== 'Submitted') {
     $pdo->rollBack();
     out(['error' => 'Submitted is the initial status and cannot be restored after review begins'], 409);

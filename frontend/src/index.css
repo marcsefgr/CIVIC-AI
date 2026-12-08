@@ -65,5 +65,5 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 @layer components {
   .h-title { @apply text-2xl font-extrabold tracking-tight text-ink md:text-3xl; }
   .field-label { @apply flex flex-col gap-2 text-sm font-semibold text-ink; }
-  .input { @apply min-h-11 rounded-xl border border-line bg-white px-3 py-2 text-sm font-normal text-ink placeholder:text-muted focus:border-brand; }
+  .input { @apply block w-full min-h-11 rounded-xl border border-slate-400 bg-white px-3 py-2 text-sm font-normal text-ink placeholder:text-muted focus:border-brand; }
 }

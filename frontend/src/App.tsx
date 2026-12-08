@@ -77,6 +77,8 @@ const CivicContext = createContext<{
   addressOptionsReady: boolean
   addressOptionsError: string
   notificationCount: number
+  syncNotificationCount: (count: number) => void
+  openResidentReport: (id: number) => void
 }>({
   user: null,
   reports: [],
@@ -84,6 +86,8 @@ const CivicContext = createContext<{
   addressOptionsReady: false,
   addressOptionsError: "",
   notificationCount: 0,
+  syncNotificationCount: () => {},
+  openResidentReport: () => {},
 })
 const isOpenStatus = (status: Status) =>
   status !== "Resolved" && status !== "Rejected"
@@ -447,9 +451,11 @@ function CivicLogo({ size = 32 }: { size?: number }) {
 function ResidentSidebar({
   screen,
   onNav,
+  navigationLocked = false,
 }: {
   screen: Screen
   onNav: (s: Screen) => void
+  navigationLocked?: boolean
 }) {
   const reportsActive = ["resident-home", "resident-detail", "resident-ai"].includes(screen)
   const navItems = [
@@ -521,8 +527,9 @@ function ResidentSidebar({
           <button
             key={item.id}
             onClick={() => onNav(item.id)}
+            disabled={navigationLocked}
             aria-current={active ? "page" : undefined}
-            className={`flex min-h-12 w-full items-center gap-3.5 rounded-xl px-4 text-left text-[15px] font-semibold transition-colors ${active ? "bg-brand text-white shadow-lg shadow-black/20" : "text-white/70 hover:bg-white/10 hover:text-white"}`}
+            className={`flex min-h-12 w-full items-center gap-3.5 rounded-xl px-4 text-left text-[15px] font-semibold transition-colors ${active ? "bg-brand text-white shadow-lg shadow-black/20" : "text-white/70 hover:bg-white/10 hover:text-white"} ${navigationLocked ? "cursor-not-allowed opacity-50" : ""}`}
           >
             {item.icon}
             <span className="flex-1">{item.label}</span>
@@ -537,13 +544,18 @@ function ResidentSidebar({
 function AdminSidebar({
   screen,
   onNav,
+  navigationLocked = false,
 }: {
   screen: Screen
   onNav: (s: Screen) => void
+  navigationLocked?: boolean
 }) {
+  const { user } = useContext(CivicContext)
+  const [showProfile, setShowProfile] = useState(false)
   const reportsActive =
     screen === "admin-dashboard" || screen === "admin-review"
   return (
+    <>
     <aside className="hidden md:flex w-64 shrink-0 flex-col bg-navy text-white">
       <div className="flex items-center gap-3 px-5 py-6">
         <div className="flex items-center gap-2.5">
@@ -555,7 +567,7 @@ function AdminSidebar({
         </div>
       </div>
       <nav className="flex-1 space-y-1.5 px-3 py-2" aria-label="Admin navigation">
-        <button onClick={() => onNav("admin-dashboard")} aria-current={reportsActive ? "page" : undefined} className={`flex min-h-12 w-full items-center gap-3.5 rounded-xl px-4 text-left text-[15px] font-semibold transition-colors ${reportsActive ? "bg-brand text-white shadow-lg shadow-black/20" : "text-white/70 hover:bg-white/10 hover:text-white"}`}>
+        <button disabled={navigationLocked} onClick={() => onNav("admin-dashboard")} aria-current={reportsActive ? "page" : undefined} className={`flex min-h-12 w-full items-center gap-3.5 rounded-xl px-4 text-left text-[15px] font-semibold transition-colors ${reportsActive ? "bg-brand text-white shadow-lg shadow-black/20" : "text-white/70 hover:bg-white/10 hover:text-white"} ${navigationLocked ? "cursor-not-allowed opacity-50" : ""}`}>
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
             <path
               d="M2 4h12M2 8h12M2 12h8"
@@ -566,7 +578,7 @@ function AdminSidebar({
           </svg>
           Reports
         </button>
-        <button onClick={() => onNav("admin-statistics")} aria-current={screen === "admin-statistics" ? "page" : undefined} className={`flex min-h-12 w-full items-center gap-3.5 rounded-xl px-4 text-left text-[15px] font-semibold transition-colors ${screen === "admin-statistics" ? "bg-brand text-white shadow-lg shadow-black/20" : "text-white/70 hover:bg-white/10 hover:text-white"}`}>
+        <button disabled={navigationLocked} onClick={() => onNav("admin-statistics")} aria-current={screen === "admin-statistics" ? "page" : undefined} className={`flex min-h-12 w-full items-center gap-3.5 rounded-xl px-4 text-left text-[15px] font-semibold transition-colors ${screen === "admin-statistics" ? "bg-brand text-white shadow-lg shadow-black/20" : "text-white/70 hover:bg-white/10 hover:text-white"} ${navigationLocked ? "cursor-not-allowed opacity-50" : ""}`}>
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
             <path
               d="M3 13V8M8 13V3M13 13V6"
@@ -577,7 +589,7 @@ function AdminSidebar({
           </svg>
           Statistics
         </button>
-        <button onClick={() => onNav("admin-residents")} aria-current={screen === "admin-residents" ? "page" : undefined} className={`flex min-h-12 w-full items-center gap-3.5 rounded-xl px-4 text-left text-[15px] font-semibold transition-colors ${screen === "admin-residents" ? "bg-brand text-white shadow-lg shadow-black/20" : "text-white/70 hover:bg-white/10 hover:text-white"}`}>
+        <button disabled={navigationLocked} onClick={() => onNav("admin-residents")} aria-current={screen === "admin-residents" ? "page" : undefined} className={`flex min-h-12 w-full items-center gap-3.5 rounded-xl px-4 text-left text-[15px] font-semibold transition-colors ${screen === "admin-residents" ? "bg-brand text-white shadow-lg shadow-black/20" : "text-white/70 hover:bg-white/10 hover:text-white"} ${navigationLocked ? "cursor-not-allowed opacity-50" : ""}`}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c0-3.1 2.9-5.5 6.5-5.5s6.5 2.4 6.5 5.5M16 5a3.5 3.5 0 0 1 0 6.5M18 14.5c2 .7 3.5 2.5 3.5 5.5" />
           </svg>
@@ -585,42 +597,151 @@ function AdminSidebar({
         </button>
       </nav>
       <div className="border-t border-white/10 p-3">
-        <button onClick={() => onNav("onboarding")} className="flex min-h-12 w-full items-center gap-3.5 rounded-xl px-4 text-[15px] font-semibold text-white/70 transition-colors hover:bg-white/10 hover:text-white">
-          <LogoutIcon /> Sign out
-        </button>
+        <div className="flex min-h-12 items-center gap-2 rounded-xl px-2">
+          <button type="button" onClick={() => setShowProfile(true)} aria-label="Open admin profile and password settings" className="flex min-w-0 flex-1 items-center gap-2 rounded-lg text-left hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50">
+            <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/10 text-xs font-bold text-white">{initials(user?.name)}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-semibold text-white">{user?.name ?? "Admin"}</span>
+              <span className="block text-xs capitalize text-white/60">{user?.role ?? "admin"} · Profile</span>
+            </span>
+          </button>
+          <button onClick={() => onNav("onboarding")} aria-label="Sign out" title="Sign out" className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-red-300 transition-colors hover:bg-red-500/15 hover:text-red-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300">
+            <LogoutIcon />
+          </button>
+        </div>
       </div>
     </aside>
+    {showProfile && <AdminProfilePopup user={user} onClose={() => setShowProfile(false)} />}
+    </>
   )
 }
 
+function AdminProfilePopup({ user, onClose }: { user: User | null; onClose: () => void }) {
+  const [passwordDirty, setPasswordDirty] = useState(false)
+  const closeSafely = () => {
+    if (passwordDirty && !window.confirm("Discard the unsaved password change?")) return
+    onClose()
+  }
+  useEffect(() => {
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape") closeSafely() }
+    window.addEventListener("keydown", closeOnEscape)
+    return () => window.removeEventListener("keydown", closeOnEscape)
+  }, [passwordDirty, onClose])
+  return <div className="fixed inset-0 z-[60] grid place-items-center overflow-y-auto bg-slate-950/55 p-4" onMouseDown={event => event.target === event.currentTarget && closeSafely()}>
+    <section role="dialog" aria-modal="true" aria-labelledby="admin-profile-title" className="my-auto max-h-[94vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-300 bg-white p-5 shadow-xl sm:p-7">
+      <div className="mb-5 flex items-start justify-between gap-4">
+        <div className="flex min-w-0 items-center gap-3">
+          <span aria-hidden="true" className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-indigo-100 font-bold text-indigo-700">{initials(user?.name)}</span>
+          <div className="min-w-0"><h2 id="admin-profile-title" className="truncate text-xl font-bold text-ink">{user?.name ?? "Admin profile"}</h2><p className="truncate text-sm text-muted">{user?.email ?? "Administrator"}</p></div>
+        </div>
+        <button type="button" onClick={closeSafely} aria-label="Close admin profile" className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-xl text-muted hover:bg-paper">×</button>
+      </div>
+      <PasswordChangeForm compact onDirtyChange={setPasswordDirty} />
+    </section>
+  </div>
+}
+
 function WorkspaceHeader({ role, onNav }: { role: "resident" | "admin"; onNav: (s: Screen) => void }) {
-  const { user, notificationCount } = useContext(CivicContext)
+  const { user } = useContext(CivicContext)
   const name = user?.name ?? "Account"
+  const [showAdminProfile, setShowAdminProfile] = useState(false)
   return (
     <>
-      <header className="hidden h-[68px] shrink-0 items-center justify-between border-b border-line bg-white px-6 md:flex lg:px-8">
-        <p className="text-sm font-semibold text-muted">Barangay Reports, {role === "admin" ? "Staff Workspace" : "Resident Portal"}</p>
+      {role === "resident" && <header className="hidden h-[68px] shrink-0 items-center justify-end border-b border-line bg-white px-6 md:flex lg:px-8">
         <div className="flex items-center gap-3">
-          {role === "resident" && <button onClick={() => onNav("resident-notifications")} className="relative grid h-10 w-10 place-items-center rounded-xl text-slate-600 hover:bg-paper" aria-label={`Notifications${notificationCount ? `, ${notificationCount} unread` : ""}`}>
-            <svg width="19" height="19" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 8a6 6 0 0 1 12 0c0 6 2 6 2 7H2c0-1 2-1 2-7ZM8 18h4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
-            {notificationCount > 0 && <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-red-600 px-1 text-[10px] font-bold leading-5 text-white">{notificationCount > 99 ? "99+" : notificationCount}</span>}
-          </button>}
+          <ResidentNotificationBell />
           <div className="text-right leading-tight">
             <p className="text-sm font-bold text-ink">{name}</p>
             <p className="text-xs capitalize text-muted">{role}</p>
           </div>
           <div aria-hidden="true" className="grid h-10 w-10 place-items-center rounded-full bg-brand-soft text-xs font-bold text-brand">{initials(name)}</div>
         </div>
-      </header>
+      </header>}
       <header className="flex h-14 shrink-0 items-center justify-between bg-navy px-4 text-white md:hidden">
         <div className="flex items-center gap-2.5"><CivicLogo size={30} /><span className="font-extrabold">CivicAI</span></div>
-        <div className="flex items-center gap-2">{role === "resident" && <button onClick={() => onNav("resident-notifications")} className="relative grid h-10 w-10 place-items-center rounded-lg text-white hover:bg-white/10" aria-label={`Notifications${notificationCount ? `, ${notificationCount} unread` : ""}`}><svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 8a6 6 0 0 1 12 0c0 6 2 6 2 7H2c0-1 2-1 2-7ZM8 18h4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>{notificationCount > 0 && <span className="absolute right-0 top-0 min-w-4 rounded-full bg-red-500 px-1 text-[9px] font-bold leading-4 text-white">{notificationCount > 99 ? "99+" : notificationCount}</span>}</button>}{role === "admin" && <button onClick={() => onNav("onboarding")} className="min-h-10 rounded-lg px-3 text-xs font-semibold text-white/85 hover:bg-white/10">Sign out</button>}</div>
+        <div className="flex items-center gap-2">{role === "resident" && <ResidentNotificationBell compact />}{role === "admin" && <><button type="button" onClick={() => setShowAdminProfile(true)} aria-label="Open admin profile and password settings" className="grid h-10 w-10 place-items-center rounded-full bg-white/10 text-xs font-bold text-white hover:bg-white/20">{initials(name)}</button><button onClick={() => onNav("onboarding")} aria-label="Sign out" title="Sign out" className="grid h-10 w-10 place-items-center rounded-lg text-red-300 hover:bg-red-500/15 hover:text-red-200"><LogoutIcon /></button></>}</div>
       </header>
+      {role === "admin" && showAdminProfile && <AdminProfilePopup user={user} onClose={() => setShowAdminProfile(false)} />}
     </>
   )
 }
 
-function AdminMobileNav({ screen, onNav }: { screen: Screen; onNav: (s: Screen) => void }) {
+function ResidentNotificationBell({ compact = false }: { compact?: boolean }) {
+  const { notificationCount, syncNotificationCount, openResidentReport } = useContext(CivicContext)
+  const [open, setOpen] = useState(false)
+  const [items, setItems] = useState<ApiNotification[] | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState("")
+  const [busyId, setBusyId] = useState<number | null>(null)
+  const container = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    let active = true
+    setLoading(true)
+    setError("")
+    api.notifications().then(data => {
+      if (!active) return
+      setItems(data.items)
+      syncNotificationCount(data.unread_count)
+    }).catch(e => {
+      if (active) setError(e instanceof Error ? e.message : "Could not load notifications.")
+    }).finally(() => active && setLoading(false))
+    const closeOnOutsideClick = (event: MouseEvent) => {
+      if (container.current && !container.current.contains(event.target as Node)) setOpen(false)
+    }
+    const closeOnEscape = (event: KeyboardEvent) => event.key === "Escape" && setOpen(false)
+    document.addEventListener("mousedown", closeOnOutsideClick)
+    document.addEventListener("keydown", closeOnEscape)
+    return () => {
+      active = false
+      document.removeEventListener("mousedown", closeOnOutsideClick)
+      document.removeEventListener("keydown", closeOnEscape)
+    }
+  }, [open, syncNotificationCount])
+
+  const markRead = async (item: ApiNotification) => {
+    if (item.read_at || busyId !== null) return
+    setBusyId(item.id)
+    setError("")
+    try {
+      await api.markNotificationRead(item.id)
+      const readAt = new Date().toISOString()
+      setItems(rows => rows?.map(row => row.id === item.id ? { ...row, read_at: readAt } : row) ?? null)
+      syncNotificationCount(Math.max(0, notificationCount - 1))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not mark notification as read.")
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  return <div ref={container} className="relative">
+    <button type="button" onClick={() => setOpen(value => !value)} aria-expanded={open} aria-haspopup="dialog" aria-label={`Notifications${notificationCount ? `, ${notificationCount} unread` : ""}`} className={`relative grid h-10 w-10 place-items-center rounded-xl ${compact ? "text-white hover:bg-white/10" : "text-slate-600 hover:bg-paper"}`}>
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 8a6 6 0 0 1 12 0c0 6 2 6 2 7H2c0-1 2-1 2-7ZM8 18h4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      {notificationCount > 0 && <span className="absolute right-0 top-0 min-w-4 rounded-full bg-red-600 px-1 text-[9px] font-bold leading-4 text-white">{notificationCount > 99 ? "99+" : notificationCount}</span>}
+    </button>
+    {open && <section role="dialog" aria-label="Notifications" className="absolute right-0 top-12 z-50 w-[min(92vw,24rem)] overflow-hidden rounded-2xl border border-slate-300 bg-white text-left text-ink shadow-xl">
+      <header className="flex items-center justify-between border-b border-line px-4 py-3">
+        <div><h2 className="font-bold">Notifications</h2><p className="text-xs text-muted">{notificationCount ? `${notificationCount} unread` : "You’re all caught up"}</p></div>
+        <button type="button" onClick={() => setOpen(false)} aria-label="Close notifications" className="grid h-9 w-9 place-items-center rounded-lg text-xl text-muted hover:bg-paper">×</button>
+      </header>
+      <div className="max-h-[min(70vh,28rem)] overflow-y-auto p-2">
+        {loading && <p role="status" className="p-4 text-sm text-muted">Loading notifications…</p>}
+        {error && <p role="alert" className="m-2 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+        {!loading && !error && items?.length === 0 && <p className="p-4 text-sm text-muted">No notifications yet.</p>}
+        {items?.map(item => <article key={item.id} className={`mb-1 rounded-xl p-3 ${item.read_at ? "bg-white" : "bg-blue-50"}`}>
+          <button type="button" onClick={async () => { if (!item.read_at) await markRead(item); setOpen(false); if (item.report_id) openResidentReport(item.report_id) }} className="block w-full text-left">
+            <span className="flex items-start gap-2"><span aria-hidden="true" className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${item.read_at ? "bg-transparent" : "bg-blue-600"}`} /><span className="min-w-0"><b className="text-sm">{item.title}</b><span className="mt-1 block text-sm text-slate-600">{item.message}</span><span className="mt-2 block text-xs text-muted">{formatManilaDate(item.created_at)}</span></span></span>
+          </button>
+          {!item.read_at && <button type="button" disabled={busyId === item.id} onClick={() => void markRead(item)} className="ml-4 mt-2 text-xs font-semibold text-brand hover:underline disabled:opacity-50">{busyId === item.id ? "Marking…" : "Mark as read"}</button>}
+        </article>)}
+      </div>
+    </section>}
+  </div>
+}
+
+function AdminMobileNav({ screen, onNav, navigationLocked = false }: { screen: Screen; onNav: (s: Screen) => void; navigationLocked?: boolean }) {
   const tabs: { id: Screen; label: string; path: string }[] = [
     { id: "admin-dashboard", label: "Reports", path: "M4 6h16M4 12h16M4 18h10" },
     { id: "admin-statistics", label: "Statistics", path: "M5 20V10M12 20V4M19 20v-7" },
@@ -630,7 +751,7 @@ function AdminMobileNav({ screen, onNav }: { screen: Screen; onNav: (s: Screen) 
     <nav className="flex shrink-0 border-t border-line bg-white md:hidden" aria-label="Admin navigation">
       {tabs.map((tab) => {
         const active = tab.id === screen || (tab.id === "admin-dashboard" && screen === "admin-review")
-        return <button key={tab.id} onClick={() => onNav(tab.id)} aria-current={active ? "page" : undefined} className={`flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-[11px] font-semibold ${active ? "text-brand" : "text-muted"}`}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={tab.path} /></svg>{tab.label}</button>
+        return <button key={tab.id} disabled={navigationLocked} onClick={() => onNav(tab.id)} aria-current={active ? "page" : undefined} className={`flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-[11px] font-semibold ${active ? "text-brand" : "text-muted"} ${navigationLocked ? "cursor-not-allowed opacity-40" : ""}`}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={tab.path} /></svg>{tab.label}</button>
       })}
     </nav>
   )
@@ -641,9 +762,11 @@ function AdminMobileNav({ screen, onNav }: { screen: Screen; onNav: (s: Screen) 
 function ResidentMobileNav({
   active,
   onNav,
+  navigationLocked = false,
 }: {
   active: string
   onNav: (s: Screen) => void
+  navigationLocked?: boolean
 }) {
   const tabs = [
     {
@@ -705,8 +828,9 @@ function ResidentMobileNav({
         <button
           key={t.id}
           onClick={() => onNav(t.id)}
+          disabled={navigationLocked}
           aria-current={active === t.id ? "page" : undefined}
-          className="flex-1 flex flex-col items-center justify-center gap-1 py-2.5 transition-colors relative min-h-[56px]"
+          className={`flex-1 flex flex-col items-center justify-center gap-1 py-2.5 transition-colors relative min-h-[56px] ${navigationLocked ? "cursor-not-allowed opacity-40" : ""}`}
           style={{ color: active === t.id ? "#2357C3" : "#94A3B8" }}
         >
           {active === t.id && (
@@ -836,11 +960,11 @@ function Onboarding({ onSelect }: { onSelect: (user: User) => Promise<void> }) {
                 onChange={(e) => setName(e.target.value)}
                 maxLength={100}
                 autoComplete="name"
-                className="mt-1 w-full rounded-xl px-4 py-3 bg-white/10 border border-white/20 text-sm text-white outline-none focus:ring-2 focus:ring-blue-300"
+                className="mt-1 w-full rounded-xl px-4 py-3 bg-white/10 border border-white/40 text-sm text-white outline-none focus:ring-2 focus:ring-blue-300"
               />
             </label>
           )}
-          {signup && <label className="block text-xs text-white/65">Resident registration code<input required maxLength={6} value={registrationCode} onChange={(e) => setRegistrationCode(e.target.value.toUpperCase().replace(/[^ABCDEFGHJKLMNPQRSTUVWXYZ23456789]/g, ""))} autoComplete="off" className="mt-1 w-full rounded-xl px-4 py-3 bg-white/10 border border-white/20 text-sm text-white outline-none focus:ring-2 focus:ring-blue-300" /></label>}
+          {signup && <label className="block text-xs text-white/65">Resident registration code<input required maxLength={6} value={registrationCode} onChange={(e) => setRegistrationCode(e.target.value.toUpperCase().replace(/[^ABCDEFGHJKLMNPQRSTUVWXYZ23456789]/g, ""))} autoComplete="off" className="mt-1 w-full rounded-xl px-4 py-3 bg-white/10 border border-white/40 text-sm text-white outline-none focus:ring-2 focus:ring-blue-300" /></label>}
           <label className="block text-xs text-white/65">
             Email
             <input
@@ -848,7 +972,7 @@ function Onboarding({ onSelect }: { onSelect: (user: User) => Promise<void> }) {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               autoComplete="email"
-              className="mt-1 w-full rounded-xl px-4 py-3 bg-white/10 border border-white/20 text-sm text-white outline-none focus:ring-2 focus:ring-blue-300"
+              className="mt-1 w-full rounded-xl px-4 py-3 bg-white/10 border border-white/40 text-sm text-white outline-none focus:ring-2 focus:ring-blue-300"
             />
           </label>
           <label className="block text-xs text-white/65">
@@ -859,7 +983,7 @@ function Onboarding({ onSelect }: { onSelect: (user: User) => Promise<void> }) {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 autoComplete={signup ? "new-password" : "current-password"}
-                className="w-full rounded-xl border border-white/20 bg-white/10 px-4 py-3 pr-20 text-sm text-white outline-none focus:ring-2 focus:ring-blue-300"
+                className="w-full rounded-xl border border-white/40 bg-white/10 px-4 py-3 pr-20 text-sm text-white outline-none focus:ring-2 focus:ring-blue-300"
               />
               <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute inset-y-0 right-3 my-auto min-h-10 px-2 text-xs font-semibold text-white/80 underline underline-offset-2" aria-label={showPassword ? "Hide password" : "Show password"}>
                 {showPassword ? "Hide" : "Show"}
@@ -885,7 +1009,7 @@ function Onboarding({ onSelect }: { onSelect: (user: User) => Promise<void> }) {
                   value={confirm}
                   onChange={(e) => setConfirm(e.target.value)}
                   autoComplete="new-password"
-                  className="w-full rounded-xl border border-white/20 bg-white/10 px-4 py-3 pr-20 text-sm text-white outline-none focus:ring-2 focus:ring-blue-300"
+                  className="w-full rounded-xl border border-white/40 bg-white/10 px-4 py-3 pr-20 text-sm text-white outline-none focus:ring-2 focus:ring-blue-300"
                 />
                 <button type="button" onClick={() => setShowConfirm(!showConfirm)} className="absolute inset-y-0 right-3 my-auto min-h-10 px-2 text-xs font-semibold text-white/80 underline underline-offset-2" aria-label={showConfirm ? "Hide confirm password" : "Show confirm password"}>
                   {showConfirm ? "Hide" : "Show"}
@@ -942,7 +1066,7 @@ function RecentActivity({ reports, title = "Recent updates" }: { reports: Report
   const activity = reports.flatMap((report) => (report.history ?? []).map((item, index) => ({
     key: `${report.reportId}-${index}`, report, item,
   }))).sort((a, b) => new Date(b.item.created_at).getTime() - new Date(a.item.created_at).getTime()).slice(0, 6)
-  return <section className="rounded-2xl border border-line bg-white p-5"><h2 className="text-base font-bold text-ink">{title}</h2><p className="mt-1 text-xs text-muted">Status changes recorded in the app</p>{activity.length ? <ol className="mt-5 space-y-4">{activity.map(({ key, report, item }) => <li key={key} className="flex gap-3"><span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-brand" /><div className="min-w-0"><p className="text-sm font-semibold text-ink">{item.to_status}</p><p className="mt-0.5 line-clamp-2 text-xs text-muted">{report.id} · {report.description}</p><p className="mt-1 text-[11px] text-muted">{formatManilaDate(item.created_at, true)} · {item.actor}</p></div></li>)}</ol> : <p className="mt-5 rounded-xl bg-paper p-4 text-sm text-muted">No status updates yet.</p>}</section>
+  return <section className="rounded-2xl border border-slate-300 bg-white p-5"><h2 className="text-base font-bold text-ink">{title}</h2><p className="mt-1 text-xs text-muted">Status changes recorded in the app</p>{activity.length ? <ol className="mt-5 space-y-4">{activity.map(({ key, report, item }) => <li key={key} className="flex gap-3"><span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-brand" /><div className="min-w-0"><p className="text-sm font-semibold text-ink">{item.to_status}</p><p className="mt-0.5 line-clamp-2 text-xs text-muted">{report.id} · {report.description}</p><p className="mt-1 text-[11px] text-muted">{formatManilaDate(item.created_at, true)} · {item.actor}</p></div></li>)}</ol> : <p className="mt-5 rounded-xl bg-paper p-4 text-sm text-muted">No status updates yet.</p>}</section>
 }
 
 function ResidentHome({
@@ -962,12 +1086,9 @@ function ResidentHome({
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"
   const [statusFilter, setStatusFilter] = useState("All")
   const visibleReports = myReports.filter((report) =>
-    statusFilter === "All" ||
-    (statusFilter === "Pending"
-      ? report.status === "Submitted" || report.status === "In Review"
-      : report.status === statusFilter),
+    statusFilter === "All" || report.status === statusFilter,
   )
-  const reportFilters = ["All", "Pending", "Submitted", "In Review", "In Progress", "Resolved", "Rejected"]
+  const reportFilters = ["All", "Submitted", "In Review", "In Progress", "Resolved", "Rejected"]
 
   return (
     <div className="flex h-full">
@@ -983,7 +1104,7 @@ function ResidentHome({
           <div>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap gap-2" role="group" aria-label="Filter reports by status">
-              {reportFilters.map((status) => <button key={status} type="button" aria-pressed={statusFilter === status} onClick={() => setStatusFilter(status)} className={`min-h-10 rounded-full border px-4 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 ${statusFilter === status ? "border-brand bg-brand text-white" : "border-line bg-white text-muted hover:border-brand/40 hover:text-brand"}`}>{status}</button>)}
+              {reportFilters.map((status) => <button key={status} type="button" aria-pressed={statusFilter === status} onClick={() => setStatusFilter(status)} className={`min-h-10 rounded-full border px-4 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 ${status === "All" ? (statusFilter === status ? "border-brand bg-brand text-white" : "border-line bg-white text-muted hover:border-brand/40 hover:text-brand") : `${STATUS_STYLES[status as Status]} border-transparent ${statusFilter === status ? "ring-2 ring-brand/30" : "opacity-80 hover:opacity-100"}`}`}>{status}</button>)}
             </div>
             <span className="text-xs text-slate-500">
               Showing {visibleReports.length} of {myReports.length}
@@ -1007,7 +1128,7 @@ function ResidentHome({
                   onSelect(r)
                   onNav("resident-detail")
                 }}
-                className="text-left bg-white border border-slate-100 rounded-2xl overflow-hidden hover:shadow-lg hover:border-[#2357C3]/20 transition-all"
+                className="text-left bg-white border border-slate-300 rounded-2xl overflow-hidden hover:shadow-lg hover:border-[#2357C3]/40 transition-all"
                 style={{ borderLeft: `4px solid ${STATUS_ACCENT[r.status]}` }}
               >
                 {r.photo && <img src={r.photo} alt="Photo attached to this report" loading="lazy" className="h-36 w-full object-cover" />}
@@ -1073,7 +1194,7 @@ function ResidentNew({
   screen: Screen
   initialLocation?: string | null
 }) {
-  const { addressOptions, addressOptionsError } = useContext(CivicContext)
+  const { addressOptions, addressOptionsReady, addressOptionsError } = useContext(CivicContext)
   const [desc, setDesc] = useState("")
   const [loc, setLoc] = useState(initialLocation ?? "")
   const [photo, setPhoto] = useState<File | null>(null)
@@ -1130,9 +1251,21 @@ function ResidentNew({
     !photoValidationError &&
     !photoChecking &&
     !busy
+  const hasDraft = Boolean(desc.trim() || loc.trim() || photo)
+  useEffect(() => {
+    if (!hasDraft) return
+    const warnBeforeUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = "" }
+    window.addEventListener("beforeunload", warnBeforeUnload)
+    return () => window.removeEventListener("beforeunload", warnBeforeUnload)
+  }, [hasDraft])
+  const guardedNav = (next: Screen) => {
+    if (hasDraft && next !== screen && !window.confirm("Leave this report draft? The information you entered will be lost.")) return
+    onNav(next)
+  }
   const submit = async () => {
     setError("")
     if (!desc.trim() || !loc.trim() || photoValidationError || photoChecking) return
+    if (!window.confirm("Submit this report? After submission, it becomes an official report and cannot be deleted from your account.")) return
     setBusy(true)
     try {
       await onSubmit(desc.trim(), loc.trim(), photo)
@@ -1144,18 +1277,18 @@ function ResidentNew({
   }
   return (
     <div className="flex h-full">
-      <ResidentSidebar screen={screen} onNav={onNav} />
+      <ResidentSidebar screen={screen} onNav={guardedNav} />
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-paper">
-        <WorkspaceHeader role="resident" onNav={onNav} />
+        <WorkspaceHeader role="resident" onNav={guardedNav} />
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 md:px-8">
-        <div className="mx-auto max-w-2xl space-y-5 rounded-3xl border border-line bg-white p-5 shadow-sm md:p-8">
+        <div className="mx-auto max-w-2xl space-y-5 rounded-3xl border border-slate-300 bg-white p-5 shadow-sm md:p-8">
           <h1 className="text-xl font-bold">New Report</h1>
           <p className="text-sm text-slate-500">
             Submit a community issue for barangay staff to review.
           </p>
           <div>
             <span className="block text-xs font-semibold uppercase text-slate-600">Photo (optional)</span>
-            <label className="mt-2 flex h-16 w-full cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-line bg-paper px-3 py-2 text-center text-sm font-semibold text-brand hover:border-brand hover:bg-brand-soft focus-within:ring-2 focus-within:ring-brand md:h-20 md:px-4">
+            <label className="mt-2 flex h-16 w-full cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-400 bg-paper px-3 py-2 text-center text-sm font-semibold text-brand hover:border-brand hover:bg-brand-soft focus-within:ring-2 focus-within:ring-brand md:h-20 md:px-4">
               {photo ? "Change photo" : "Choose photo"}
             <input
               type="file"
@@ -1198,16 +1331,20 @@ function ResidentNew({
               onChange={(e) => setDesc(e.target.value)}
               rows={5}
               placeholder="Describe what happened, where, and any safety concerns."
-              className="mt-2 max-h-64 min-h-32 w-full resize-y overflow-y-auto rounded-xl border border-slate-300 px-4 py-3 text-sm leading-6 normal-case outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-200"
+              className="mt-2 max-h-64 min-h-32 w-full resize-y overflow-y-auto rounded-xl border border-slate-400 px-4 py-3 text-sm leading-6 normal-case outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-200"
             />
             <span className="text-xs text-slate-400">{desc.length}/2000</span>
           </label>
           <label className="block text-xs font-semibold text-slate-500 uppercase">
             Incident location *
-            <input required maxLength={255} list="incident-location-options" value={loc} onChange={(e) => setLoc(e.target.value)} placeholder="Enter or choose where the issue occurred" className="input mt-2 w-full normal-case" />
-            <datalist id="incident-location-options">{addressOptions.map(address => <option key={address} value={address} />)}</datalist>
+            {addressOptionsError ? <input required maxLength={255} value={loc} onChange={(e) => setLoc(e.target.value)} placeholder="Enter where the issue occurred" className="input mt-2 w-full normal-case" /> : <select required disabled={!addressOptionsReady || addressOptions.length === 0} value={loc} onChange={(e) => setLoc(e.target.value)} className="input mt-2 w-full normal-case disabled:cursor-wait disabled:opacity-60">
+              <option value="" disabled>{addressOptionsReady ? "Choose an incident location" : "Loading locations…"}</option>
+              {loc && !addressOptions.includes(loc) && <option value={loc}>{loc}</option>}
+              {addressOptions.map(address => <option key={address} value={address}>{address}</option>)}
+            </select>}
             <span className="mt-1 block text-xs font-normal normal-case text-muted">This is the issue location for this report. It does not change your official registered address.</span>
-            {addressOptionsError && <span className="mt-1 block text-xs font-normal normal-case text-amber-700">Address suggestions are unavailable; you can still type the incident location.</span>}
+            {addressOptionsError && <span className="mt-1 block text-xs font-normal normal-case text-amber-700">Official location choices could not load. You can still enter the incident location.</span>}
+            {!addressOptionsError && addressOptionsReady && addressOptions.length === 0 && <span role="alert" className="mt-1 block text-xs font-normal normal-case text-amber-700">No official locations are available.</span>}
           </label>
           <div className="rounded-xl bg-indigo-50 border border-indigo-100 p-4 text-sm text-indigo-800">
             AI suggestions start automatically after submission when enabled.
@@ -1227,7 +1364,7 @@ function ResidentNew({
           </button>
         </div>
       </div>
-      <ResidentMobileNav active="resident-new" onNav={onNav} />
+      <ResidentMobileNav active="resident-new" onNav={guardedNav} />
       </div>
     </div>
   )
@@ -1359,13 +1496,13 @@ function ResidentDetail({
   const staffComments = report.adminComments ?? []
   return (
     <div className="flex h-full">
-      <ResidentSidebar screen={screen} onNav={onNav} />
+      <ResidentSidebar screen={screen} onNav={onNav} navigationLocked />
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white">
         <WorkspaceHeader role="resident" onNav={onNav} />
         <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="px-5 md:px-8 py-5 border-b border-slate-100 flex items-center gap-3">
-          <button onClick={onBack} className="rounded-full bg-slate-100 p-2">
-            ←
+        <div className="px-5 md:px-8 py-5 border-b border-slate-300 flex items-center gap-3">
+          <button type="button" onClick={onBack} className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-slate-400 bg-white px-4 text-sm font-semibold text-slate-800 shadow-sm transition hover:border-brand hover:bg-brand-soft hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand" aria-label="Back to My Reports">
+            <span aria-hidden="true" className="text-lg leading-none">←</span><span className="hidden sm:inline">Back to My Reports</span>
           </button>
           <div className="flex-1">
             <p className="text-xs text-slate-500">
@@ -1381,7 +1518,7 @@ function ResidentDetail({
             {report.photo && (
               <ReportPhoto src={report.photo} alt="Photo attached to report" />
             )}
-            <div className="rounded-2xl border bg-slate-50 p-4">
+            <div className="rounded-2xl border border-slate-300 bg-slate-50 p-4">
               <b className="text-xs uppercase text-slate-400">Description</b>
               <p className="mt-2 text-sm text-slate-700">
                 {report.description}
@@ -1396,7 +1533,7 @@ function ResidentDetail({
             <ResidentPhotoRetry report={report} onRetry={onRetryPhoto} />
           </div>
           <div className="space-y-4">
-            <div className="rounded-2xl border bg-slate-50 p-5">
+            <div className="rounded-2xl border border-slate-300 bg-slate-50 p-5">
               <p className="mb-5 text-xs font-semibold uppercase tracking-wide text-slate-400">
                 Status history
               </p>
@@ -1426,7 +1563,7 @@ function ResidentDetail({
             </div>
             <section
               aria-labelledby="staff-comments-title"
-              className="rounded-2xl border border-blue-100 bg-blue-50/60 p-5"
+              className="rounded-2xl border border-blue-300 bg-blue-50/60 p-5"
             >
               <h2
                 id="staff-comments-title"
@@ -1439,7 +1576,7 @@ function ResidentDetail({
                   {staffComments.map((item) => (
                     <article
                       key={item.id}
-                      className="rounded-xl border border-blue-100 bg-white p-4"
+                      className="rounded-xl border border-blue-300 bg-white p-4"
                     >
                       <p className="text-xs font-semibold text-slate-600">
                         {item.author} · {formatManilaDate(item.createdAt)}
@@ -1457,42 +1594,50 @@ function ResidentDetail({
           </div>
         </div>
         </div>
-        <ResidentMobileNav active="resident-home" onNav={onNav} />
+        <ResidentMobileNav active="resident-home" onNav={onNav} navigationLocked />
       </div>
     </div>
   )
 }
 function ResidentProfile({ reports, onNav, screen, user }: { reports: Report[]; onNav: (s: Screen) => void; screen: Screen; user: User }) {
   const resolved = reports.filter(report => report.status === "Resolved").length
+  const [passwordDirty, setPasswordDirty] = useState(false)
+  const guardedNav = (next: Screen) => {
+    if (passwordDirty && next !== screen && !window.confirm("Leave this password form? The information you entered will be lost.")) return
+    onNav(next)
+  }
   return (
     <div className="flex h-full">
-      <ResidentSidebar screen={screen} onNav={onNav} />
+      <ResidentSidebar screen={screen} onNav={guardedNav} />
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-paper">
-        <WorkspaceHeader role="resident" onNav={onNav} />
+        <WorkspaceHeader role="resident" onNav={guardedNav} />
         <section className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
           <div className="mx-auto max-w-5xl space-y-5">
             <h1 className="h-title">My Profile</h1>
             <div className="grid gap-5 md:grid-cols-[0.9fr_1.1fr]">
-              <section className="rounded-2xl border border-line bg-white p-6">
+            <section className="rounded-2xl border border-slate-300 bg-blue-50/70 p-6">
                 <p className="text-lg font-semibold">{user.name}</p>
                 <p className="mt-1 text-sm text-slate-600">{user.email}</p>
                 <p className="mt-3 text-xs text-slate-500 capitalize">{user.role}</p>
                 <div className="mt-6 grid grid-cols-2 gap-3">
-                  <div className="rounded-xl bg-paper p-4"><p className="text-2xl font-extrabold text-ink">{reports.length}</p><p className="text-xs text-muted">Reports filed</p></div>
-                  <div className="rounded-xl bg-paper p-4"><p className="text-2xl font-extrabold text-ink">{resolved}</p><p className="text-xs text-muted">Resolved</p></div>
+                  <div className="rounded-xl border border-slate-300 bg-white/85 p-4"><p className="text-2xl font-extrabold text-blue-700">{reports.length}</p><p className="text-xs text-muted">Reports filed</p></div>
+                  <div className="rounded-xl border border-slate-300 bg-emerald-50 p-4"><p className="text-2xl font-extrabold text-emerald-700">{resolved}</p><p className="text-xs text-muted">Resolved</p></div>
                 </div>
                 <button onClick={() => onNav("onboarding")} className="mt-5 min-h-11 rounded-xl border border-red-200 px-4 font-semibold text-red-700 hover:bg-red-50">Sign out</button>
               </section>
-              <section className="rounded-2xl border border-line bg-white p-6">
+              <section className="rounded-2xl border border-slate-300 bg-emerald-50/60 p-6">
                 <h2 className="text-sm font-semibold text-slate-800">Official registered address</h2>
-                <p className="mt-2 rounded-xl bg-paper p-4 text-sm text-ink">{user.permanent_address || "Not provided"}</p>
+                <p className="mt-2 rounded-xl border border-slate-300 bg-white/85 p-4 text-sm text-ink">{user.permanent_address || "Not provided"}</p>
                 <p className="mt-3 text-sm leading-relaxed text-slate-600">This address is part of your barangay registry record. To request a change, contact authorized barangay staff.</p>
                 <p className="mt-3 text-xs text-muted">You can enter a separate incident location each time you file a report.</p>
               </section>
             </div>
+            <section className="rounded-2xl border border-slate-300 bg-violet-50/60 p-6">
+              <PasswordChangeForm compact onDirtyChange={setPasswordDirty} />
+            </section>
           </div>
         </section>
-        <ResidentMobileNav active="resident-profile" onNav={onNav} />
+        <ResidentMobileNav active="resident-profile" onNav={guardedNav} />
       </div>
     </div>
   )
@@ -1579,7 +1724,7 @@ function ResidentProfile({ reports, onNav, screen, user }: { reports: Report[]; 
           <div className="mt-3 grid grid-cols-3 gap-2">{[{ label: "Open", value: counts.open }, { label: "Urgent", value: counts.urgent }, { label: "Resolved", value: counts.resolved }].map((item) => <div key={item.label} className="rounded-xl bg-paper p-3"><p className="text-xl font-extrabold text-ink">{item.value}</p><p className="mt-0.5 text-xs text-muted">{item.label}</p></div>)}</div>
         </div>
         {/* Desktop header */}
-        <div className="hidden md:block bg-white border-b border-slate-100 shrink-0">
+        <div className="hidden md:block bg-white border-b border-slate-300 shrink-0">
           <div className="px-8 py-5 flex items-center justify-between">
             <div>
               <h1 className="text-xl font-bold text-slate-900">
@@ -1649,7 +1794,7 @@ function ResidentProfile({ reports, onNav, screen, user }: { reports: Report[]; 
         </div>
 
         {/* Search + filters */}
-        <div className="px-4 md:px-8 py-3 bg-white border-b border-slate-100 shrink-0 space-y-2.5">
+        <div className="px-4 md:px-8 py-3 bg-white border-b border-slate-300 shrink-0 space-y-2.5">
           {/* Search row */}
           <div className="flex gap-2">
             <div className="relative flex-1">
@@ -1678,7 +1823,7 @@ function ResidentProfile({ reports, onNav, screen, user }: { reports: Report[]; 
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search reports, residents, locations..."
-                className="w-full rounded-xl border border-slate-200 pl-9 pr-4 py-2.5 text-sm text-slate-800 placeholder:text-slate-400 bg-white focus:outline-none focus:border-[#2357C3] focus:ring-2 focus:ring-[#2357C3]/10 transition-all"
+                className="w-full rounded-xl border border-slate-400 pl-9 pr-4 py-2.5 text-sm text-slate-800 placeholder:text-slate-400 bg-white focus:outline-none focus:border-[#2357C3] focus:ring-2 focus:ring-[#2357C3]/10 transition-all"
               />
             </div>
             {hasActiveFilters && (
@@ -1690,7 +1835,7 @@ function ResidentProfile({ reports, onNav, screen, user }: { reports: Report[]; 
                   setSearch("")
                   setUrgentFirst(false)
                 }}
-                className="px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 text-slate-500 hover:bg-slate-50 whitespace-nowrap transition-all shrink-0"
+                className="px-3 py-2 rounded-xl text-xs font-semibold border border-slate-400 text-slate-600 hover:bg-slate-50 whitespace-nowrap transition-all shrink-0"
               >
                 Reset
               </button>
@@ -1730,7 +1875,7 @@ function ResidentProfile({ reports, onNav, screen, user }: { reports: Report[]; 
                   key={label}
                   className="relative rounded-xl border transition-all"
                   style={{
-                    borderColor: isActive ? activeColor : "#E2E8F0",
+                    borderColor: isActive ? activeColor : "#9CA3AF",
                     background: isActive ? `${activeColor}10` : "#F8FAFC",
                   }}
                 >
@@ -1780,7 +1925,7 @@ function ResidentProfile({ reports, onNav, screen, user }: { reports: Report[]; 
               onChange={(event) => setUrgentFirst(event.target.checked)}
               className="h-4 w-4 rounded border-slate-300 text-[#2357C3] focus:ring-[#2357C3]"
             />
-            Sort by AI/admin priority (urgent first)
+            Sort by priority (urgent first)
           </label>
         </div>
 
@@ -1841,7 +1986,7 @@ function ResidentProfile({ reports, onNav, screen, user }: { reports: Report[]; 
                 onSelect(r)
                 onNav("admin-review")
               }}
-              className="w-full text-left bg-white border border-slate-100 rounded-2xl overflow-hidden hover:border-[#2357C3]/30 hover:shadow-md transition-all"
+              className="w-full text-left bg-white border border-slate-300 rounded-2xl overflow-hidden hover:border-[#2357C3]/50 hover:shadow-md transition-all"
               style={{
                 borderLeft: `4px solid ${
                   r.reviewed ? PRIORITY_ACCENT[r.priority] : "#CBD5E1"
@@ -1988,6 +2133,14 @@ function AdminStatistics({
   onNav: (s: Screen) => void
   screen: Screen
 }) {
+  const categoryColors: Record<Category, string> = {
+    Infrastructure: "#2563EB",
+    "Public Safety": "#DC2626",
+    Sanitation: "#0891B2",
+    Environment: "#059669",
+    "Public Spaces": "#7C3AED",
+    Other: "#64748B",
+  }
   const verifiedReports = reports.filter(report => !report.isSynthetic)
   const total = verifiedReports.length
   const resolved = verifiedReports.filter(
@@ -2028,6 +2181,7 @@ function AdminStatistics({
     label: category,
     value: verifiedReports.filter((report) => effectiveCategory(report) === category)
       .length,
+    color: categoryColors[category],
   }))
   const priorityData = (["Low", "Medium", "High", "Urgent"] as Priority[]).map(
     (priority) => ({
@@ -2044,39 +2198,21 @@ function AdminStatistics({
       <AdminSidebar screen={screen} onNav={onNav} />
       <div className="flex-1 overflow-hidden flex flex-col bg-paper">
         <WorkspaceHeader role="admin" onNav={onNav} />
-        <div className="shrink-0 border-b border-slate-100 bg-white px-5 md:px-8 py-5">
-          <div className="flex items-center justify-between gap-4">
+        <div className="shrink-0 border-b border-slate-300 bg-white px-5 md:px-8 py-5">
+          <div className="mx-auto flex w-full max-w-6xl items-center gap-4">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-widest text-[#2357C3] mb-1">
-                Administration
-              </p>
               <h1 className="text-xl font-bold text-slate-900">
                 Statistics Dashboard
               </h1>
               <p className="text-sm text-slate-500 mt-0.5">
-                Live overview of {total} non-demo community reports. Synthetic demo reports are excluded.
+                Live overview of community reports.
               </p>
             </div>
-            <button
-              onClick={() => onNav("admin-dashboard")}
-              className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-600 hover:bg-slate-50 transition-colors"
-            >
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
-                <path
-                  d="M10 12 6 8l4-4"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-              Reports
-            </button>
           </div>
         </div>
 
         <div className="flex-1 overflow-y-auto px-4 md:px-8 py-5 md:py-6">
-          <div className="max-w-6xl space-y-5">
+          <div className="mx-auto w-full max-w-6xl space-y-5">
             <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 md:gap-4">
               {[
                 {
@@ -2131,13 +2267,13 @@ function AdminStatistics({
             </div>
 
             {total === 0 ? (
-              <div role="status" className="rounded-2xl border border-line bg-white px-6 py-12 text-center shadow-sm">
+              <div role="status" className="rounded-2xl border border-slate-300 bg-white px-6 py-12 text-center shadow-sm">
                 <h2 className="text-lg font-bold text-ink">No reports yet</h2>
                 <p className="mt-2 text-sm text-muted">Statistics will appear here after residents submit reports.</p>
               </div>
             ) : (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-              <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm">
+              <div className="rounded-2xl border border-blue-300 bg-blue-50/60 p-5 shadow-sm">
                 <div className="flex items-center justify-between mb-5">
                   <div>
                     <h2 className="text-sm font-bold text-slate-800">
@@ -2188,7 +2324,7 @@ function AdminStatistics({
                 </div>
               </div>
 
-              <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm">
+              <div className="rounded-2xl border border-cyan-300 bg-cyan-50/55 p-5 shadow-sm">
                 <div className="mb-5">
                   <h2 className="text-sm font-bold text-slate-800">
                     Reports by Category
@@ -2204,14 +2340,16 @@ function AdminStatistics({
                       className="grid grid-cols-[100px_1fr_24px] items-center gap-3"
                     >
                       <span className="flex items-center gap-2 text-xs font-medium text-slate-600">
-                        <CategoryIcon category={item.label} size={13} />
+                        <span style={{ color: item.color }}><CategoryIcon category={item.label} size={13} /></span>
                         {item.label}
                       </span>
-                      <div className="h-7 rounded-lg bg-slate-50 overflow-hidden">
+                      <div className="h-7 rounded-lg bg-white/80 overflow-hidden">
                         <div
-                          className="h-full rounded-lg bg-[#2357C3]/15 border-r-2 border-[#2357C3] transition-all"
+                          className="h-full rounded-lg transition-all"
                           style={{
                             width: `${(item.value / maxCategory) * 100}%`,
+                            backgroundColor: `${item.color}22`,
+                            borderRight: `2px solid ${item.color}`,
                           }}
                         />
                       </div>
@@ -2223,7 +2361,7 @@ function AdminStatistics({
                 </div>
               </div>
 
-              <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm">
+              <div className="rounded-2xl border border-amber-300 bg-amber-50/60 p-5 shadow-sm">
                 <div className="mb-5">
                   <h2 className="text-sm font-bold text-slate-800">
                     Priority Breakdown
@@ -2236,13 +2374,14 @@ function AdminStatistics({
                   {priorityData.map((item) => (
                     <div
                       key={item.label}
-                      className="rounded-xl border border-slate-100 bg-slate-50 px-2 py-3 text-center"
+                      className="rounded-xl border px-2 py-3 text-center"
+                      style={{ backgroundColor: `${item.color}12`, borderColor: `${item.color}35` }}
                     >
                       <span
                         className="w-2.5 h-2.5 rounded-full block mx-auto mb-2"
                         style={{ background: item.color }}
                       />
-                      <p className="text-xl font-bold text-slate-800">
+                      <p className="text-xl font-bold" style={{ color: item.color }}>
                         {item.value}
                       </p>
                       <p className="text-[10px] font-semibold text-slate-500 mt-0.5">
@@ -2253,7 +2392,7 @@ function AdminStatistics({
                 </div>
               </div>
 
-              <div className="bg-white rounded-2xl border border-indigo-100 p-5 shadow-sm">
+              <div className="rounded-2xl border border-violet-300 bg-violet-50/60 p-5 shadow-sm">
                 <div className="flex items-start justify-between gap-4 mb-5">
                   <div>
                     <h2 className="text-sm font-bold text-slate-800">
@@ -2273,7 +2412,7 @@ function AdminStatistics({
                         cy="48"
                         r="38"
                         fill="none"
-                        stroke="#E2E8F0"
+                        stroke="#DDD6FE"
                         strokeWidth="10"
                       />
                       <circle
@@ -2281,7 +2420,7 @@ function AdminStatistics({
                         cy="48"
                         r="38"
                         fill="none"
-                        stroke="#6366F1"
+                        stroke="#7C3AED"
                         strokeWidth="10"
                         strokeLinecap="round"
                         strokeDasharray={`${reviewRate * 2.388} 238.8`}
@@ -2289,7 +2428,7 @@ function AdminStatistics({
                       />
                     </svg>
                     <div className="absolute inset-0 flex items-center justify-center">
-                      <span className="text-lg font-bold text-indigo-600">
+                      <span className="text-lg font-bold text-violet-700">
                         {reviewRate}%
                       </span>
                     </div>
@@ -2334,7 +2473,7 @@ function ResidentNotifications({ onNav, screen, onOpenReport }: { onNav: (s: Scr
   const [items, setItems] = useState<ApiNotification[] | null>(null)
   const [error, setError] = useState("")
   useEffect(() => { api.notifications().then(result => setItems(result.items)).catch(e => setError(e instanceof Error ? e.message : "Could not load updates.")) }, [])
-  return <div className="flex h-full"><ResidentSidebar screen={screen} onNav={onNav}/><div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-paper"><WorkspaceHeader role="resident" onNav={onNav}/><section className="min-h-0 flex-1 overflow-y-auto p-5 md:p-8"><h1 className="h-title">Notifications</h1>{error && <p role="alert" className="mt-4 text-red-700">{error}</p>}{!items && !error && <p className="mt-4 text-sm text-muted">Loading notifications…</p>}{items?.length === 0 && <p className="mt-4 rounded-xl bg-white p-5 text-sm text-muted">No notifications yet.</p>}<div className="mt-4 space-y-3">{items?.map(item => <button key={item.id} onClick={async () => { if (!item.read_at) { await api.markNotificationRead(item.id); setItems(rows => rows?.map(r => r.id === item.id ? { ...r, read_at: new Date().toISOString() } : r) ?? null) } if (item.report_id) onOpenReport(item.report_id) }} className={`block w-full rounded-xl border p-4 text-left ${item.read_at ? "border-line bg-white" : "border-blue-200 bg-blue-50"}`}><b>{item.title}</b><p className="mt-1 text-sm text-slate-600">{item.message}</p><p className="mt-2 text-xs text-muted">{formatManilaDate(item.created_at)}</p></button>)}</div></section><ResidentMobileNav active="resident-notifications" onNav={onNav}/></div></div>
+  return <div className="flex h-full"><ResidentSidebar screen={screen} onNav={onNav}/><div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-paper"><WorkspaceHeader role="resident" onNav={onNav}/><section className="min-h-0 flex-1 overflow-y-auto p-5 md:p-8"><h1 className="h-title">Notifications</h1>{error && <p role="alert" className="mt-4 text-red-700">{error}</p>}{!items && !error && <p className="mt-4 text-sm text-muted">Loading notifications…</p>}{items?.length === 0 && <p className="mt-4 rounded-xl bg-white p-5 text-sm text-muted">No notifications yet.</p>}<div className="mt-4 space-y-3">{items?.map(item => <button key={item.id} onClick={async () => { if (!item.read_at) { await api.markNotificationRead(item.id); setItems(rows => rows?.map(r => r.id === item.id ? { ...r, read_at: new Date().toISOString() } : r) ?? null) } if (item.report_id) onOpenReport(item.report_id) }} className={`block w-full rounded-xl border p-4 text-left ${item.read_at ? "border-slate-300 bg-white" : "border-blue-300 bg-blue-50"}`}><b>{item.title}</b><p className="mt-1 text-sm text-slate-600">{item.message}</p><p className="mt-2 text-xs text-muted">{formatManilaDate(item.created_at)}</p></button>)}</div></section><ResidentMobileNav active="resident-notifications" onNav={onNav}/></div></div>
 }
 
 function AdminResidents({ onNav, screen }: { onNav: (s: Screen) => void; screen: Screen }) {
@@ -2402,7 +2541,7 @@ function AdminResidents({ onNav, screen }: { onNav: (s: Screen) => void; screen:
                             <span className="min-w-0"><span className="block truncate font-bold text-ink">{resident.name}</span><span className="block text-xs text-muted">{resident.account_status === "registered" ? "Account registered" : "No account"}</span></span>
                           </button>
                           <p className="flex min-w-0 items-start gap-2 break-words text-sm text-ink"><span className="shrink-0 text-muted"><PinIcon /></span>{resident.address || "Not provided"}</p>
-                          <p className="break-all text-sm text-muted">{resident.contact_email || resident.account_email || "No email provided"}</p>
+                  <p className="break-all text-sm text-muted">{resident.account_status === "registered" ? resident.account_email || "" : ""}</p>
                           <div className="text-sm md:text-right"><b>{resident.reports}</b> <span className="text-muted">reports</span></div>
                         </li>
                       ))}
@@ -2421,26 +2560,31 @@ function AdminResidents({ onNav, screen }: { onNav: (s: Screen) => void; screen:
   )
 }
 
-type ResidentDraft = { given_name: string; middle_name: string; last_name: string; date_of_birth: string; sex: ResidentProfileInput["sex"]; civil_status: ResidentProfileInput["civil_status"]; contact_number: string; contact_email: string; purok: string; permanent_address: string }
-const emptyResidentDraft: ResidentDraft = { given_name: "", middle_name: "", last_name: "", date_of_birth: "", sex: "Prefer not to say", civil_status: "Single", contact_number: "", contact_email: "", purok: "", permanent_address: "" }
-function toResidentDraft(resident: ApiResident): ResidentDraft { return { given_name: resident.given_name, middle_name: resident.middle_name ?? "", last_name: resident.last_name, date_of_birth: resident.date_of_birth, sex: resident.sex, civil_status: resident.civil_status, contact_number: resident.contact_number ?? "", contact_email: resident.contact_email ?? "", purok: resident.purok, permanent_address: resident.address ?? "" } }
+type ResidentDraft = { given_name: string; middle_name: string; last_name: string; date_of_birth: string; sex: ResidentProfileInput["sex"]; civil_status: ResidentProfileInput["civil_status"]; contact_number: string; contact_email: string; permanent_address: string }
+const emptyResidentDraft: ResidentDraft = { given_name: "", middle_name: "", last_name: "", date_of_birth: "", sex: "Prefer not to say", civil_status: "Single", contact_number: "", contact_email: "", permanent_address: "" }
+function toResidentDraft(resident: ApiResident): ResidentDraft { return { given_name: resident.given_name, middle_name: resident.middle_name ?? "", last_name: resident.last_name, date_of_birth: resident.date_of_birth, sex: resident.sex, civil_status: resident.civil_status, contact_number: resident.contact_number ?? "", contact_email: resident.contact_email ?? "", permanent_address: resident.address ?? "" } }
 function ResidentProfileDialog({ mode, residentId, addresses, onClose, onSaved }: { mode: "create" | "edit"; residentId?: number; addresses: string[]; onClose: () => void; onSaved: (id: number) => Promise<void> }) {
   const [profile, setProfile] = useState<ApiResident | null>(null); const [draft, setDraft] = useState<ResidentDraft>(emptyResidentDraft); const [code, setCode] = useState<string | null>(null); const [codeStatus, setCodeStatus] = useState<ApiResident["code_status"] | null>(null); const [error, setError] = useState(""); const [busy, setBusy] = useState(false); const [editing, setEditing] = useState(mode === "create")
   const update = (key: keyof ResidentDraft, value: string) => setDraft(current => ({ ...current, [key]: value }))
   const load = async () => { if (!residentId) return; const row = await api.resident(residentId); setProfile(row); setDraft(toResidentDraft(row)); const codeResult = await api.residentCode(residentId); setCode(codeResult.code); setCodeStatus(codeResult.status) }
+  const age = profile?.date_of_birth ? residentAge(profile.date_of_birth) : null
+  const baseline = mode === "create" ? emptyResidentDraft : profile ? toResidentDraft(profile) : emptyResidentDraft
+  const isDirty = editing && JSON.stringify(draft) !== JSON.stringify(baseline)
+  const requestClose = () => { if (isDirty && !window.confirm("Discard unsaved resident changes?")) return; onClose() }
+  const cancelEdit = () => { if (isDirty && !window.confirm("Discard unsaved resident changes?")) return; if (mode === "create") onClose(); else { setDraft(toResidentDraft(profile!)); setEditing(false) } }
   useEffect(() => { if (mode === "edit") void load().catch(e => setError(e instanceof Error ? e.message : "Could not load resident.")) }, [residentId])
-  useEffect(() => { const close = (event: KeyboardEvent) => event.key === "Escape" && onClose(); window.addEventListener("keydown", close); return () => window.removeEventListener("keydown", close) }, [onClose])
+  useEffect(() => { const close = (event: KeyboardEvent) => { if (event.key === "Escape") requestClose() }; window.addEventListener("keydown", close); return () => window.removeEventListener("keydown", close) }, [isDirty, onClose])
+  useEffect(() => { if (!isDirty) return; const warnBeforeUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = "" }; window.addEventListener("beforeunload", warnBeforeUnload); return () => window.removeEventListener("beforeunload", warnBeforeUnload) }, [isDirty])
   const save = async (event: React.FormEvent) => { event.preventDefault(); setBusy(true); setError(""); try { const input: ResidentProfileInput = { ...draft, middle_name: draft.middle_name || null, contact_number: draft.contact_number || null, contact_email: draft.contact_email || null }; const result = mode === "create" ? await api.createResident(input) : await api.updateResident(residentId!, input); if (mode === "create") await onSaved(result.id); else { await load(); setEditing(false) } } catch (e) { setError(e instanceof Error ? e.message : "Could not save resident.") } finally { setBusy(false) } }
   const reissue = async () => { if (!profile || !window.confirm("Reissue this resident’s registration code? The current code will stop working.")) return; setError(""); try { await api.changeResidentCode(profile.id, "reissue"); await load() } catch (e) { setError(e instanceof Error ? e.message : "Could not reissue code.") } }
   const revoke = async () => { if (!profile || !window.confirm("Revoke this registration code? It can no longer be used.")) return; setError(""); try { await api.changeResidentCode(profile.id, "revoke"); await load() } catch (e) { setError(e instanceof Error ? e.message : "Could not revoke code.") } }
-  const age = profile?.date_of_birth ? residentAge(profile.date_of_birth) : null
-  const field = (label: string, key: keyof ResidentDraft, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => <label className="field-label">{label}{props.required && <span className="text-red-600"> *</span>}<input {...props} value={draft[key] as string} onChange={event => update(key, event.target.value)} className="input" /></label>
-  return <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-slate-950/55 p-3 sm:p-6" onMouseDown={event => event.target === event.currentTarget && onClose()}><section role="dialog" aria-modal="true" aria-labelledby="resident-dialog-title" className="my-auto max-h-[94vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-line bg-white p-5 shadow-xl sm:p-7"><div className="flex items-start justify-between gap-4"><div><h2 id="resident-dialog-title" className="text-xl font-bold text-ink">{mode === "create" ? "Add resident" : profile?.name ?? "Resident profile"}</h2><p className="mt-1 text-sm text-muted">{mode === "create" ? "Enter the resident’s details for the registry." : "Resident profile and account information."}</p></div><button type="button" onClick={onClose} aria-label="Close resident profile" className="grid h-10 w-10 place-items-center rounded-lg text-xl text-muted hover:bg-paper">×</button></div>
+  const field = (label: string, key: keyof ResidentDraft, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => <label className="field-label"><span>{label}{props.required && <span className="text-red-600"> *</span>}</span><input {...props} value={draft[key] as string} onChange={event => update(key, event.target.value)} className="input" /></label>
+  return <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-slate-950/55 p-3 sm:p-6" onMouseDown={event => event.target === event.currentTarget && requestClose()}><section role="dialog" aria-modal="true" aria-labelledby="resident-dialog-title" className="my-auto max-h-[94vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-slate-300 bg-white p-5 shadow-xl sm:p-7"><div className="flex items-start justify-between gap-4"><div><h2 id="resident-dialog-title" className="text-xl font-bold text-ink">{mode === "create" ? "Add resident" : profile?.name ?? "Resident profile"}</h2><p className="mt-1 text-sm text-muted">{mode === "create" ? "Enter the resident’s details for the registry." : "Resident profile and account information."}</p></div><button type="button" onClick={requestClose} aria-label="Close resident profile" className="grid h-10 w-10 place-items-center rounded-lg text-xl text-muted hover:bg-paper">×</button></div>
     {error && <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-    {mode === "edit" && !profile ? <p role="status" className="mt-5 text-sm text-muted">Loading profile…</p> : editing ? <form onSubmit={save} className="mt-5 space-y-5"><fieldset><legend className="mb-3 text-sm font-bold text-ink">Personal information</legend><div className="grid gap-3 sm:grid-cols-2">{field("First name", "given_name", { required: true, maxLength: 80, autoComplete: "given-name" })}{field("Middle name", "middle_name", { maxLength: 80, autoComplete: "additional-name" })}{field("Last name", "last_name", { required: true, maxLength: 80, autoComplete: "family-name" })}{field("Date of birth", "date_of_birth", { required: true, type: "date" })}<label className="field-label">Sex<select value={draft.sex} onChange={event => update("sex", event.target.value)} className="input">{["Female", "Male", "Prefer not to say"].map(value => <option key={value}>{value}</option>)}</select></label><label className="field-label">Civil status<select value={draft.civil_status} onChange={event => update("civil_status", event.target.value)} className="input">{["Single", "Married", "Widowed", "Separated"].map(value => <option key={value}>{value}</option>)}</select></label></div></fieldset><fieldset><legend className="mb-3 text-sm font-bold text-ink">Contact information</legend><div className="grid gap-3 sm:grid-cols-2">{field("Contact number", "contact_number", { type: "tel", maxLength: 32, autoComplete: "tel" })}{field("Email address", "contact_email", { type: "email", maxLength: 190, autoComplete: "email" })}</div></fieldset><fieldset><legend className="mb-3 text-sm font-bold text-ink">Residential information</legend><div className="grid gap-3 sm:grid-cols-2">{field("Purok", "purok", { required: true, maxLength: 80, placeholder: "Purok 1" })}<label className="field-label">Barangay address <span className="text-red-600">*</span><select required value={draft.permanent_address} onChange={event => update("permanent_address", event.target.value)} className="input"><option value="">Choose address</option>{addresses.map(address => <option key={address}>{address}</option>)}</select></label></div></fieldset><div className="flex justify-end gap-2 border-t border-line pt-4"><button type="button" onClick={() => mode === "create" ? onClose() : (setDraft(toResidentDraft(profile!)), setEditing(false))} className="min-h-10 rounded-lg border border-line px-4 text-sm font-semibold text-ink">Cancel</button><button disabled={busy} className="min-h-10 rounded-lg bg-brand px-4 text-sm font-semibold text-white disabled:opacity-60">{busy ? "Saving…" : "Save resident"}</button></div></form> : profile && <><div className="mt-5 grid gap-3 sm:grid-cols-2"><ResidentInfo title="Personal information" rows={[["Full name", profile.name], ["Date of birth", formatManilaDate(profile.date_of_birth, true)], ["Age", age === null ? "Not provided" : `${age} years`], ["Sex", profile.sex], ["Civil status", profile.civil_status]]}/><ResidentInfo title="Contact information" rows={[["Contact number", profile.contact_number || "Not provided"], ["Email address", profile.contact_email || "Not provided"]]}/><ResidentInfo title="Residential information" rows={[["Address", profile.address || "Not provided"], ["Purok", profile.purok || "Not provided"]]}/><ResidentInfo title="Account information" rows={[["Account", profile.account_status === "registered" ? "Registered" : "Not registered"], ["Account email", profile.account_email || "Not provided"], ["Reports", String(profile.reports)]]}/></div><section className="mt-4 rounded-xl border border-line p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-sm font-bold text-ink">Registration code</h3><p className="mt-1 text-xs text-muted">Status: {codeStatus ?? profile.code_status} · Expires {formatManilaDate(profile.code_expires_at, true)}</p></div>{profile.account_status === "not_registered" && (codeStatus === "available" ? <button onClick={revoke} className="min-h-9 rounded-lg border border-red-200 px-3 text-xs font-semibold text-red-700">Revoke</button> : <button onClick={reissue} className="min-h-9 rounded-lg border border-line px-3 text-xs font-semibold text-brand">Reissue code</button>)}</div>{code && <p className="mt-3 inline-flex rounded-lg bg-blue-50 px-3 py-2 font-mono text-lg font-bold tracking-[.25em] text-blue-950" aria-label="Registration code">{code}</p>}{profile.account_status === "registered" && <p className="mt-2 text-sm text-muted">This resident has already registered.</p>}</section><div className="mt-5 flex justify-end"><button onClick={() => setEditing(true)} className="min-h-10 rounded-lg bg-brand px-4 text-sm font-semibold text-white">Edit profile</button></div></>}
+    {mode === "edit" && !profile ? <p role="status" className="mt-5 text-sm text-muted">Loading profile…</p> : editing ? <form onSubmit={save} className="mt-5 space-y-5"><fieldset><legend className="mb-3 text-sm font-bold text-ink">Personal information</legend><div className="grid gap-3 sm:grid-cols-2">{field("First name", "given_name", { required: true, maxLength: 80, autoComplete: "given-name" })}{field("Middle name", "middle_name", { maxLength: 80, autoComplete: "additional-name" })}{field("Last name", "last_name", { required: true, maxLength: 80, autoComplete: "family-name" })}{field("Date of birth", "date_of_birth", { required: true, type: "date" })}<label className="field-label">Sex<select value={draft.sex} onChange={event => update("sex", event.target.value)} className="input">{["Female", "Male", "Prefer not to say"].map(value => <option key={value}>{value}</option>)}</select></label><label className="field-label">Civil status<select value={draft.civil_status} onChange={event => update("civil_status", event.target.value)} className="input">{["Single", "Married", "Widowed", "Separated"].map(value => <option key={value}>{value}</option>)}</select></label></div></fieldset><fieldset><legend className="mb-3 text-sm font-bold text-ink">Contact information</legend><div className="grid gap-3 sm:grid-cols-2">{field("Contact number", "contact_number", { type: "tel", inputMode: "tel", maxLength: 13, pattern: "(?:\\+?63|0)9\\d{9}", title: "Enter a Philippine mobile number, such as 09171234567 or +639171234567", autoComplete: "tel" })}{field("Email address", "contact_email", { type: "email", maxLength: 190, autoComplete: "email" })}</div></fieldset><fieldset><legend className="mb-3 text-sm font-bold text-ink">Residential information</legend><label className="field-label"><span>Barangay address <span className="text-red-600">*</span></span><select required value={draft.permanent_address} onChange={event => update("permanent_address", event.target.value)} className="input"><option value="">Choose address</option>{addresses.map(address => <option key={address}>{address}</option>)}</select></label></fieldset><div className="flex justify-end gap-2 border-t border-line pt-4"><button type="button" onClick={cancelEdit} className="min-h-10 rounded-lg border border-line px-4 text-sm font-semibold text-ink">Cancel</button><button disabled={busy} className="min-h-10 rounded-lg bg-brand px-4 text-sm font-semibold text-white disabled:opacity-60">{busy ? "Saving…" : "Save resident"}</button></div></form> : profile && <><div className="mt-5 grid gap-3 sm:grid-cols-2"><ResidentInfo title="Personal information" rows={[["Full name", profile.name], ["Date of birth", formatManilaDate(profile.date_of_birth, true)], ["Age", age === null ? "Not provided" : `${age} years`], ["Sex", profile.sex], ["Civil status", profile.civil_status]]}/><ResidentInfo title="Contact information" rows={[["Contact number", profile.contact_number || "Not provided"]]}/><ResidentInfo title="Residential information" rows={[["Address", profile.address || "Not provided"]]}/><ResidentInfo title="Account information" rows={[["Account", profile.account_status === "registered" ? "Registered" : "Not registered"], ["Account email", profile.account_status === "registered" ? profile.account_email || "Not available" : "Added when resident registers"], ["Reports", String(profile.reports)]]}/></div><section className="mt-4 rounded-xl border border-slate-300 bg-white p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-sm font-bold text-ink">Registration code</h3><p className="mt-1 text-xs text-muted">Status: {codeStatus ?? profile.code_status} · Expires {formatManilaDate(profile.code_expires_at, true)}</p></div>{profile.account_status === "not_registered" && (codeStatus === "available" ? <button onClick={revoke} className="min-h-9 rounded-lg border border-red-200 px-3 text-xs font-semibold text-red-700">Revoke</button> : <button onClick={reissue} className="min-h-9 rounded-lg border border-slate-400 px-3 text-xs font-semibold text-brand">Reissue code</button>)}</div>{code && <p className="mt-3 inline-flex rounded-lg bg-blue-50 px-3 py-2 font-mono text-lg font-bold tracking-[.25em] text-blue-950" aria-label="Registration code">{code}</p>}{profile.account_status === "registered" && <p className="mt-2 text-sm text-muted">This resident has already registered.</p>}</section><div className="mt-5 flex justify-end"><button onClick={() => setEditing(true)} className="min-h-10 rounded-lg bg-brand px-4 text-sm font-semibold text-white">Edit profile</button></div></>}
   </section></div>
 }
-function ResidentInfo({ title, rows }: { title: string; rows: [string, string][] }) { return <section className="rounded-xl border border-line bg-slate-50/70 p-4"><h3 className="text-sm font-bold text-ink">{title}</h3><dl className="mt-3 space-y-2">{rows.map(([label, value]) => <div key={label} className="grid grid-cols-[7rem_1fr] gap-2 text-sm"><dt className="text-muted">{label}</dt><dd className="break-words font-medium text-ink">{value || "Not provided"}</dd></div>)}</dl></section> }
+function ResidentInfo({ title, rows }: { title: string; rows: [string, string][] }) { return <section className="rounded-xl border border-slate-300 bg-slate-50/70 p-4"><h3 className="text-sm font-bold text-ink">{title}</h3><dl className="mt-3 space-y-2">{rows.map(([label, value]) => <div key={label} className="grid grid-cols-[7rem_1fr] gap-2 text-sm"><dt className="text-muted">{label}</dt><dd className="break-words font-medium text-ink">{value || "Not provided"}</dd></div>)}</dl></section> }
 function residentAge(dateOfBirth: string): number { const today = new Date(); const birth = new Date(`${dateOfBirth}T00:00:00`); return today.getFullYear() - birth.getFullYear() - (today.getMonth() < birth.getMonth() || (today.getMonth() === birth.getMonth() && today.getDate() < birth.getDate()) ? 1 : 0) }
 
 function PhotoOnlyModelCard({ photo }: { photo?: string }) {
@@ -2545,6 +2689,8 @@ function AdminReview({
   const currentStatusRank = STATUS_STEPS.indexOf(report.status)
   const statusChangeNeedsValues =
     status !== report.status && (!category || !priority)
+  const initialStatusNeedsSelection =
+    report.status === "Submitted" && status === "Submitted"
   const run = async (updates: {
     status?: Status
     category?: Category
@@ -2568,6 +2714,16 @@ function AdminReview({
     (categoryChanged && Boolean(category)) ||
     (priorityChanged && Boolean(priority)) ||
     Boolean(comment.trim())
+  const goBack = () => {
+    if (hasChanges && !window.confirm("Leave this review without saving your changes?")) return
+    onBack()
+  }
+  useEffect(() => {
+    if (!hasChanges) return
+    const warnBeforeUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = "" }
+    window.addEventListener("beforeunload", warnBeforeUnload)
+    return () => window.removeEventListener("beforeunload", warnBeforeUnload)
+  }, [hasChanges])
   const saveChanges = () => {
     const updates: {
       status?: Status
@@ -2579,8 +2735,9 @@ function AdminReview({
     if (categoryChanged && category) updates.category = category
     if (priorityChanged && priority) updates.priority = priority
     if (comment.trim()) updates.comment = comment.trim()
-    if (Object.keys(updates).length)
-      void run(updates).then((saved) => {
+    if (!Object.keys(updates).length) return
+    if (!window.confirm("Save these review changes? The decision and resident-facing update will be recorded in the report history and cannot be removed.")) return
+    void run(updates).then((saved) => {
         if (saved) {
           setComment("")
           setCategoryChanged(false)
@@ -2611,16 +2768,12 @@ function AdminReview({
   }
   return (
     <div className="flex h-full">
-      <AdminSidebar screen={screen} onNav={onNav} />
+      <AdminSidebar screen={screen} onNav={onNav} navigationLocked />
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-paper">
         <WorkspaceHeader role="admin" onNav={onNav} />
-        <div className="flex items-center gap-3 border-b bg-white px-5 py-5 md:px-8">
-          <button
-            onClick={onBack}
-            className="rounded-full bg-slate-100 p-2"
-            aria-label="Back to reports"
-          >
-            ←
+        <div className="flex items-center gap-3 border-b border-slate-300 bg-white px-5 py-5 md:px-8">
+          <button type="button" onClick={goBack} className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-slate-400 bg-white px-4 text-sm font-semibold text-slate-800 shadow-sm transition hover:border-brand hover:bg-brand-soft hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand" aria-label="Back to Reports">
+            <span aria-hidden="true" className="text-lg leading-none">←</span><span className="hidden sm:inline">Back to Reports</span>
           </button>
           <div className="flex-1">
             <p className="text-xs text-slate-500">
@@ -2638,7 +2791,7 @@ function AdminReview({
             {report.photo && (
               <ReportPhoto src={report.photo} alt="Report photo" />
             )}
-            <div className="rounded-2xl border bg-white p-4">
+            <div className="rounded-2xl border border-slate-300 bg-white p-4">
               <p className="text-sm text-slate-700">{report.description}</p>
               <p className="mt-3 text-xs text-slate-500">
                 <PinIcon /> {report.location}
@@ -2648,7 +2801,7 @@ function AdminReview({
               </p>
             </div>
             {report.history?.length ? (
-              <div className="rounded-2xl border bg-white p-4">
+              <div className="rounded-2xl border border-slate-300 bg-white p-4">
                 <h3 className="mb-3 text-xs font-semibold uppercase text-slate-400">
                   Status history
                 </h3>
@@ -2666,7 +2819,7 @@ function AdminReview({
           <div className="grid gap-5 xl:grid-cols-2">
           <section className="space-y-4">
             <h2 className="text-sm font-bold uppercase tracking-wide text-ink">AI TRIAGE</h2>
-            <div className="rounded-2xl border border-indigo-200 bg-white p-4">
+            <div className="rounded-2xl border border-indigo-300 bg-white p-4">
               <div className="flex items-center justify-between">
                 <AIBadge />
                 <span className="text-xs capitalize text-slate-500">
@@ -2726,7 +2879,7 @@ function AdminReview({
           </section>
           <section className="space-y-4">
             <h2 className="text-sm font-bold uppercase tracking-wide text-ink">ADMIN DECISION</h2>
-            <div className="rounded-2xl border bg-white p-4">
+            <div className="rounded-2xl border border-slate-300 bg-white p-4">
               <div className="mb-4 flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2 text-sm"><span className="text-muted">Labeled As</span><strong className="text-ink">{report.reviewed ? `${report.category} · ${report.priority}` : "Awaiting initial decision"}</strong></div>
               <p className="mb-3 text-xs font-semibold uppercase text-slate-400">
                 Final Admin values
@@ -2741,7 +2894,7 @@ function AdminReview({
                       setCategory(e.target.value as Category | "")
                       setCategoryChanged(true)
                     }}
-                    className="mt-1 w-full rounded-lg border px-3 py-2 text-sm text-slate-800 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
+                    className="mt-1 w-full rounded-lg border border-slate-400 px-3 py-2 text-sm text-slate-800 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
                   >
                     <option value="">Choose category</option>
                     {CATEGORIES.map((c) => (
@@ -2758,7 +2911,7 @@ function AdminReview({
                       setPriority(e.target.value as Priority | "")
                       setPriorityChanged(true)
                     }}
-                    className="mt-1 w-full rounded-lg border px-3 py-2 text-sm text-slate-800 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
+                    className="mt-1 w-full rounded-lg border border-slate-400 px-3 py-2 text-sm text-slate-800 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
                   >
                     <option value="">Choose priority</option>
                     {(["Low", "Medium", "High", "Urgent"] as Priority[]).map(
@@ -2781,7 +2934,7 @@ function AdminReview({
                   value={status}
                   onChange={(e) => setStatus(e.target.value as Status)}
                   disabled={statusLocked}
-                  className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2 text-sm text-slate-800"
+                  className="mt-1 min-h-11 w-full rounded-lg border border-slate-400 px-3 py-2 text-sm text-slate-800"
                 >
                   {status === "Submitted" && (
                     <option value="Submitted" disabled>
@@ -2808,6 +2961,11 @@ function AdminReview({
                     Choose a final category and priority before changing the report status.
                   </p>
                 )}
+                {initialStatusNeedsSelection && (
+                  <p role="status" className="mt-2 text-xs font-medium text-amber-700">
+                    Choose the next report status before saving the initial review.
+                  </p>
+                )}
               </div>
               <label htmlFor="review-comment" className="mt-4 block text-xs font-medium text-slate-600">
                 Comment for resident (optional)
@@ -2820,10 +2978,10 @@ function AdminReview({
                 maxLength={2000}
                 rows={3}
                 placeholder="Share an update with the resident…"
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-200 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
+                className="mt-1 w-full rounded-xl border border-slate-400 px-3 py-2 text-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-200 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
               />
               <button
-                disabled={busy || statusLocked || !hasChanges || statusChangeNeedsValues}
+                disabled={busy || statusLocked || !hasChanges || statusChangeNeedsValues || initialStatusNeedsSelection}
                 onClick={saveChanges}
                 className="mt-4 min-h-11 w-full rounded-xl bg-[#2357C3] py-3 text-sm font-semibold text-white hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
               >
@@ -2834,7 +2992,7 @@ function AdminReview({
                     : "Save Review"}
               </button>
             </div>
-            <div className="rounded-2xl border bg-white p-4">
+            <div className="rounded-2xl border border-slate-300 bg-white p-4">
               <p className="mb-3 text-xs font-semibold uppercase text-slate-400">
                 Comments Visible to Resident
               </p>
@@ -2855,7 +3013,7 @@ function AdminReview({
           </section>
           </div>
         </div></div>
-        <AdminMobileNav screen={screen} onNav={onNav} />
+        <AdminMobileNav screen={screen} onNav={onNav} navigationLocked />
       </div>
     </div>
   )
@@ -2909,14 +3067,67 @@ function toReport(data: ApiReport, user: User): Report {
   } as Report
 }
 
-function PasswordChangeScreen({ onComplete }: { onComplete: () => void }) {
+function PasswordChangeForm({ onComplete, onDirtyChange, compact = false }: { onComplete?: () => void; onDirtyChange?: (dirty: boolean) => void; compact?: boolean }) {
   const [current, setCurrent] = useState("")
   const [next, setNext] = useState("")
   const [confirm, setConfirm] = useState("")
+  const [showCurrent, setShowCurrent] = useState(false)
+  const [showNext, setShowNext] = useState(false)
+  const [showConfirm, setShowConfirm] = useState(false)
   const [error, setError] = useState("")
+  const [success, setSuccess] = useState("")
   const [busy, setBusy] = useState(false)
   const checks = passwordRuleChecks(next)
-  return <main className="grid h-full place-items-center bg-paper p-5"><form className="w-full max-w-md space-y-4 rounded-2xl border border-line bg-white p-6" onSubmit={async (event) => { event.preventDefault(); setError(""); if (!checks.every(Boolean) || next !== confirm) { setError(next !== confirm ? "Passwords do not match." : "Use at least 10 characters with upper and lowercase letters, a number, and a symbol."); return } setBusy(true); try { await api.changePassword(current, next); onComplete() } catch (e) { setError(e instanceof Error ? e.message : "Could not change password.") } finally { setBusy(false) } }}><h1 className="text-xl font-bold">Change your password</h1><p className="text-sm text-muted">Set a new password to continue.</p><label className="field-label">Current password<input required type="password" autoComplete="current-password" value={current} onChange={e => setCurrent(e.target.value)} className="input" /></label><label className="field-label">New password<input required type="password" autoComplete="new-password" value={next} onChange={e => setNext(e.target.value)} className="input" /></label><label className="field-label">Confirm new password<input required type="password" autoComplete="new-password" value={confirm} onChange={e => setConfirm(e.target.value)} className="input" /></label>{error && <p role="alert" className="text-sm text-red-700">{error}</p>}<button disabled={busy} className="min-h-11 rounded-xl bg-brand px-5 font-semibold text-white disabled:opacity-50">{busy ? "Saving…" : "Save new password"}</button></form></main>
+  const strong = checks.every(Boolean)
+  const hasDraft = Boolean(current || next || confirm)
+  useEffect(() => { onDirtyChange?.(hasDraft) }, [hasDraft, onDirtyChange])
+  useEffect(() => {
+    if (!hasDraft) return
+    const warnBeforeUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = "" }
+    window.addEventListener("beforeunload", warnBeforeUnload)
+    return () => window.removeEventListener("beforeunload", warnBeforeUnload)
+  }, [hasDraft])
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault()
+    setError("")
+    setSuccess("")
+    if (!strong || next !== confirm) {
+      setError(next !== confirm ? "Passwords do not match." : "Use at least 10 characters with upper and lowercase letters, a number, and a symbol.")
+      return
+    }
+    if (!window.confirm("Change your password? Your current password will stop working after this change.")) return
+    setBusy(true)
+    try {
+      await api.changePassword(current, next)
+      setCurrent("")
+      setNext("")
+      setConfirm("")
+      setSuccess("Password updated successfully.")
+      onComplete?.()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not change password.")
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <form className={`space-y-4 ${compact ? "" : "w-full max-w-md rounded-2xl border border-slate-300 bg-white p-6"}`} onSubmit={submit}>
+    <div><h2 className="text-xl font-bold">Change your password</h2>{!compact && <p className="mt-1 text-sm text-muted">Set a new password to continue.</p>}</div>
+    <PasswordField label="Current password" visible={showCurrent} onToggle={() => setShowCurrent(value => !value)} autoComplete="current-password" value={current} onChange={setCurrent} />
+    <PasswordField label="New password" visible={showNext} onToggle={() => setShowNext(value => !value)} autoComplete="new-password" value={next} onChange={setNext} minLength={10} />
+    <div className="rounded-xl border border-slate-300 bg-paper p-3" aria-live="polite"><div className="mb-2 flex gap-1" aria-label={`Password strength: ${strong ? "strong" : checks.filter(Boolean).length >= 3 ? "medium" : "weak"}`}>{checks.map((passed, index) => <span key={index} className={`h-1.5 flex-1 rounded-full ${passed ? "bg-emerald-500" : "bg-slate-200"}`} />)}</div><p className="text-xs text-muted">{strong ? "Strong password" : "Use at least 10 characters with uppercase, lowercase, a number, and a symbol."}</p></div>
+    <PasswordField label="Confirm new password" visible={showConfirm} onToggle={() => setShowConfirm(value => !value)} autoComplete="new-password" value={confirm} onChange={setConfirm} />
+    {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+    {success && <p role="status" className="text-sm text-emerald-700">{success}</p>}
+    <button disabled={busy || !current || !strong || next !== confirm} className="min-h-11 rounded-xl bg-brand px-5 font-semibold text-white disabled:opacity-50">{busy ? "Saving…" : "Save new password"}</button>
+  </form>
+}
+
+function PasswordField({ label, visible, onToggle, value, onChange, autoComplete, minLength }: { label: string; visible: boolean; onToggle: () => void; value: string; onChange: (value: string) => void; autoComplete: string; minLength?: number }) {
+  return <label className="field-label">{label}<span className="relative mt-1 block"><input required minLength={minLength} type={visible ? "text" : "password"} autoComplete={autoComplete} value={value} onChange={event => onChange(event.target.value)} className="input pr-12" /><button type="button" onClick={onToggle} aria-label={`${visible ? "Hide" : "Show"} ${label.toLowerCase()}`} aria-pressed={visible} className="absolute inset-y-0 right-2 grid w-10 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{visible ? <><path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.9 5.2A10.7 10.7 0 0 1 12 5c5 0 8.5 4.4 9 7-.2 1-1.2 2.5-2.5 3.7M6.2 6.2C3.8 7.7 2.3 10 2 12c.5 2.6 4 7 10 7 1 0 1.9-.1 2.7-.4"/></> : <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></>}</svg></button></span></label>
+}
+
+function PasswordChangeScreen({ onComplete }: { onComplete: () => void }) {
+  return <main className="grid h-full place-items-center bg-paper p-5"><PasswordChangeForm onComplete={onComplete} /></main>
 }
 
 export default function App() {
@@ -3093,6 +3304,7 @@ export default function App() {
     await refreshReports(user)
   }
   const handleNav = async (next: Screen) => {
+    if ((screen === "resident-detail" || screen === "admin-review") && next !== "onboarding") return
     if (next === "onboarding") {
       if (!window.confirm("Sign out of CivicAI?")) return
       try {
@@ -3194,6 +3406,13 @@ export default function App() {
     setScreen("resident-ai")
   }
 
+  const openResidentReport = (id: number) => {
+    const found = reports.find(report => report.reportId === id)
+    if (!found) return
+    setSelectedReport(found)
+    setScreen("resident-detail")
+  }
+
   const renderScreen = () => {
     if (loading)
       return (
@@ -3254,7 +3473,7 @@ export default function App() {
           />
         )
       case "resident-notifications":
-        return <ResidentNotifications onNav={handleNav} screen={screen} onOpenReport={id => { const found = reports.find(r => r.reportId === id); if (found) { setSelectedReport(found); setScreen("resident-detail") } }} />
+        return <ResidentNotifications onNav={handleNav} screen={screen} onOpenReport={openResidentReport} />
       case "admin-dashboard":
         return (
           <AdminDashboard
@@ -3295,7 +3514,7 @@ export default function App() {
   }
 
   return (
-    <CivicContext.Provider value={{ user: currentUser, reports, addressOptions, addressOptionsReady, addressOptionsError, notificationCount }}>
+    <CivicContext.Provider value={{ user: currentUser, reports, addressOptions, addressOptionsReady, addressOptionsError, notificationCount, syncNotificationCount: setNotificationCount, openResidentReport }}>
       <div className="fixed inset-0 flex flex-col overflow-hidden">
         {error && (
           <div

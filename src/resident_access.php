@@ -94,12 +94,12 @@ function civicai_profile_payload(array $data, array $addresses): array
     $civil = trim((string)($data['civil_status'] ?? ''));
     $phone = trim((string)($data['contact_number'] ?? ''));
     $email = strtolower(trim((string)($data['contact_email'] ?? '')));
-    $purok = trim((string)($data['purok'] ?? ''));
     $address = trim((string)($data['permanent_address'] ?? ''));
+    $purok = trim(explode(',', $address, 2)[0]);
     $name = trim(implode(' ', array_filter([$given, $middle, $last], fn($part) => $part !== '')));
     $dobParts = explode('-', $dob);
     $validDob = count($dobParts) === 3 && checkdate((int)$dobParts[1], (int)$dobParts[2], (int)$dobParts[0]);
-    $validPhone = $phone === '' || preg_match('/\A(?:\+?63|0)9\d{9}\z/', $phone) || preg_match('/\A09XX-XXX-\d{4}\z/i', $phone);
+    $validPhone = $phone === '' || preg_match('/\A(?:\+?63|0)9\d{9}\z/', $phone);
     if (mb_strlen($given) < 2 || mb_strlen($given) > 60 || mb_strlen($middle) > 60 ||
         mb_strlen($last) < 2 || mb_strlen($last) > 60 || mb_strlen($name) > 100 ||
         !$validDob || $dob >= date('Y-m-d') ||
@@ -107,7 +107,7 @@ function civicai_profile_payload(array $data, array $addresses): array
         !in_array($civil, ['Single', 'Married', 'Widowed', 'Separated'], true) ||
         !$validPhone || mb_strlen($phone) > 32 ||
         ($email !== '' && (!filter_var($email, FILTER_VALIDATE_EMAIL) || mb_strlen($email) > 190)) ||
-        mb_strlen($purok) < 2 || mb_strlen($purok) > 80 || !in_array($address, $addresses, true))
+        !in_array($address, $addresses, true))
         throw new InvalidArgumentException('Check the resident name, birth date, contact details, and official address.');
     return [
         'name' => $name, 'given_name' => $given, 'middle_name' => $middle === '' ? null : $middle,
